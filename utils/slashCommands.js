@@ -26,14 +26,14 @@ const definitions = [
     { name: 'ping', description: 'Проверить задержку бота', command: 'ping' },
     {
         name: 'play',
-        description: 'Играть трек, ссылку или найти видео на YouTube',
+        description: 'Играть загруженный трек или аудиовложение',
         command: 'play',
         defer: true,
         options: [
             {
                 type: 'string',
                 name: 'query',
-                description: 'Название трека, ссылка или YouTube-запрос',
+                description: 'Название трека из твоих загрузок (необязательно)',
                 required: false,
             },
             {

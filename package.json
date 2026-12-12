@@ -24,7 +24,6 @@
     "opusscript": "^0.0.8",
     "passport": "^0.7.0",
     "passport-discord": "^0.1.4",
-    "rss-parser": "^3.13.0",
-    "youtube-dl-exec": "^3.1.20"
+    "rss-parser": "^3.13.0"
   }
 }

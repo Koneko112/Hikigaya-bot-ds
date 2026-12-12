@@ -25,7 +25,7 @@ function findUploaded(tracks, query) {
 module.exports = {
     name: 'play',
     aliases: ['играть', 'плей', 'p', 'play-uploaded'],
-    description: 'Играть трек, ссылку или YouTube-запрос: !play <запрос|ссылка>',
+    description: 'Играть загруженный трек: !play [название]',
     cooldown: 2,
     async execute(message, args, client) {
         const voiceChannel = message.member?.voice?.channel;
@@ -54,52 +54,27 @@ module.exports = {
         const tracks = loadUserTracks(message.author.id);
 
         let track = null;
-        let resolving = false;
 
-        try {
-            if (attachment) {
-                if (attachment.size > 25 * 1024 * 1024) {
-                    return message.reply('❌ Вложение больше 25 МБ. Загрузи трек через сайт.');
-                }
-                track = {
-                    source: attachment.url,
-                    title: music.cleanTitle(attachment.name || 'Вложение'),
-                    duration: 0,
-                    type: 'url',
-                    requestedBy,
-                };
-            } else if (!query) {
-                const uploaded = findUploaded(tracks, '');
-                if (!uploaded) {
-                    return message.reply('❌ Укажи запрос или ссылку. Пример: `!play never gonna give you up` или `!play https://youtu.be/...`');
-                }
-                track = music.fileTrack(uploaded, requestedBy);
-            } else {
-                const uploaded = findUploaded(tracks, query);
-                if (uploaded) {
-                    track = music.fileTrack(uploaded, requestedBy);
-                } else {
-                    resolving = true;
-                    track = await music.resolveTrack(query, requestedBy);
-                }
+        if (attachment) {
+            if (attachment.size > 25 * 1024 * 1024) {
+                return message.reply('❌ Вложение больше 25 МБ. Загрузи трек через сайт.');
             }
-        } catch (error) {
-            console.error('❌ Ошибка поиска трека:', error.message);
-            if (resolving) {
+            track = music.attachmentTrack(attachment, requestedBy);
+        } else {
+            const uploaded = findUploaded(tracks, query);
+            if (!uploaded) {
                 return message.reply({
                     embeds: [createEmbed({
                         title: 'HIKIGAYA // AUDIO',
-                        description: [
-                            '❌ Не удалось получить трек с YouTube.',
-                            'Возможные причины: возрастное ограничение, приватное видео или защита от ботов.',
-                            'Попробуй другую ссылку или загрузи файл через сайт в разделе «Моя музыка».',
-                        ].join('\n'),
+                        description: query
+                            ? `❌ Среди твоих загрузок нет трека с названием «${query}».`
+                            : '❌ У тебя пока нет загруженных треков.',
                         color: COLORS.danger,
                         section: 'AUDIO',
                     })],
                 });
             }
-            return message.reply(`❌ ${error.message}`);
+            track = music.fileTrack(uploaded, requestedBy);
         }
 
         const existing = music.getQueue(message.guildId);
