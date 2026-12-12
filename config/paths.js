@@ -5,25 +5,47 @@
  * Для постоянного хранения на Render/Railway/VPS подключи диск и задай:
  *   DATA_DIR=/var/data/data
  *   UPLOADS_DIR=/var/data/uploads
+ *
+ * Если путь недоступен (нет диска, нет прав, free-план Render), бот не падает,
+ * а откатывается на локальные папки и пишет предупреждение в лог.
  */
 const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const BUNDLED_DATA_DIR = path.join(ROOT, 'data');
-const DATA_DIR = path.resolve(process.env.DATA_DIR || BUNDLED_DATA_DIR);
-const UPLOADS_DIR = path.resolve(process.env.UPLOADS_DIR || path.join(ROOT, 'uploads'));
+const DEFAULT_UPLOADS_DIR = path.join(ROOT, 'uploads');
 
-function ensureDir(dir) {
-    fs.mkdirSync(dir, { recursive: true });
+function ensureWritable(dir, label) {
+    try {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.accessSync(dir, fs.constants.W_OK);
+        return true;
+    } catch (error) {
+        console.warn(`⚠️ [paths] ${label} недоступен: ${dir} (${error.code || error.message})`);
+        return false;
+    }
 }
 
-ensureDir(DATA_DIR);
-ensureDir(UPLOADS_DIR);
+let DATA_DIR = path.resolve(process.env.DATA_DIR || BUNDLED_DATA_DIR);
+if (!ensureWritable(DATA_DIR, 'DATA_DIR')) {
+    DATA_DIR = BUNDLED_DATA_DIR;
+    ensureWritable(DATA_DIR, 'локальная папка data');
+    console.warn('⚠️ [paths] Использую локальную папку data. Данные не переживут деплой.');
+    console.warn('⚠️ [paths] Для постоянного хранения подключи диск (Render: только платный инстанс) и проверь DATA_DIR.');
+}
+
+let UPLOADS_DIR = path.resolve(process.env.UPLOADS_DIR || DEFAULT_UPLOADS_DIR);
+if (!ensureWritable(UPLOADS_DIR, 'UPLOADS_DIR')) {
+    UPLOADS_DIR = DEFAULT_UPLOADS_DIR;
+    ensureWritable(UPLOADS_DIR, 'локальная папка uploads');
+    console.warn('⚠️ [paths] Использую локальную папку uploads. Музыка не переживёт деплой.');
+    console.warn('⚠️ [paths] Для постоянного хранения подключи диск (Render: только платный инстанс) и проверь UPLOADS_DIR.');
+}
 
 // Если DATA_DIR указывает на смонтированный диск и он пустой —
 // засеваем его текущими JSON-файлами из репозитория, чтобы не потерять данные.
-if (DATA_DIR !== path.resolve(BUNDLED_DATA_DIR)) {
+if (path.resolve(DATA_DIR) !== path.resolve(BUNDLED_DATA_DIR)) {
     try {
         for (const file of fs.readdirSync(BUNDLED_DATA_DIR)) {
             if (!file.endsWith('.json')) continue;
