@@ -1,9 +1,9 @@
 const Parser = require('rss-parser');
-const path = require('path');
 const { createStore } = require('./jsonStore');
+const { dataPath } = require('../config/paths');
 
 const parser = new Parser();
-const TRACK_FILE = path.join(__dirname, '..', 'data', 'telegram_simple.json');
+const TRACK_FILE = dataPath('telegram_simple.json');
 const store = createStore(TRACK_FILE, { channels: [] });
 
 function loadTracking() {

@@ -1,7 +1,7 @@
-const path = require('path');
 const { createStore } = require('../utils/jsonStore');
+const { dataPath } = require('./paths');
 
-const SHOP_FILE = path.join(__dirname, '..', 'data', 'shop.json');
+const SHOP_FILE = dataPath('shop.json');
 
 const defaultShop = {
     items: [

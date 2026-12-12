@@ -6,11 +6,11 @@
  * поэтому «проверил баланс → списал» не может прерваться другой операцией.
  */
 const fs = require('fs');
-const path = require('path');
 const { createStore } = require('../utils/jsonStore');
+const { dataPath } = require('./paths');
 
-const ECONOMY_FILE = path.join(__dirname, '..', 'data', 'economy.json');
-const LEGACY_INVENTORY_FILE = path.join(__dirname, '..', 'data', 'inventory.json');
+const ECONOMY_FILE = dataPath('economy.json');
+const LEGACY_INVENTORY_FILE = dataPath('inventory.json');
 
 const store = createStore(ECONOMY_FILE, {});
 

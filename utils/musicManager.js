@@ -18,6 +18,7 @@ const {
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const { createReadStream, existsSync, statSync } = require('fs');
 const { COLORS, BRAND, progressBar, formatDuration } = require('./embeds');
+const { resolveUploadPath } = require('../config/paths');
 
 const queues = new Map();
 const IDLE_LEAVE_MS = 2 * 60 * 1000;
@@ -319,7 +320,7 @@ function controlsRow() {
 
 function fileTrack(track, requestedBy) {
     return {
-        source: track.path,
+        source: resolveUploadPath(track.path, track.userId),
         title: cleanTitle(track.originalName || track.filename || 'Трек'),
         duration: 0,
         type: 'file',

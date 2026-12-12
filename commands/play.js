@@ -1,9 +1,9 @@
 const fs = require('fs');
-const path = require('path');
 const music = require('../utils/musicManager');
 const { createEmbed, COLORS } = require('../utils/embeds');
+const { dataPath } = require('../config/paths');
 
-const TRACKS_FILE = path.join(__dirname, '..', 'data', 'user-tracks.json');
+const TRACKS_FILE = dataPath('user-tracks.json');
 
 function loadUserTracks(userId) {
     try {

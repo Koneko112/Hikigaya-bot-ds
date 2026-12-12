@@ -1,7 +1,7 @@
-const path = require('path');
 const { createStore } = require('../utils/jsonStore');
+const { dataPath } = require('./paths');
 
-const PAID_ROLES_FILE = path.join(__dirname, '..', 'data', 'paid-roles.json');
+const PAID_ROLES_FILE = dataPath('paid-roles.json');
 
 const store = createStore(PAID_ROLES_FILE, { plans: [], purchases: {} });
 

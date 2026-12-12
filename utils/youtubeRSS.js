@@ -1,9 +1,9 @@
 const Parser = require('rss-parser');
-const path = require('path');
 const { createStore } = require('./jsonStore');
+const { dataPath } = require('../config/paths');
 
 const parser = new Parser();
-const YOUTUBE_FILE = path.join(__dirname, '..', 'data', 'youtube.json');
+const YOUTUBE_FILE = dataPath('youtube.json');
 const store = createStore(YOUTUBE_FILE, { channels: [] });
 
 function loadYoutube() {

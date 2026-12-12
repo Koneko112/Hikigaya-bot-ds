@@ -1,10 +1,10 @@
 const { EmbedBuilder } = require('discord.js');
-const path = require('path');
 const economyManager = require('../config/economyManager');
 const shopManager = require('../config/shopManager');
 const { createStore } = require('../utils/jsonStore');
+const { dataPath } = require('../config/paths');
 
-const STATS_FILE = path.join(__dirname, '..', 'data', 'messageStats.json');
+const STATS_FILE = dataPath('messageStats.json');
 
 // 2 секунды debounce: не пишем файл на каждое сообщение в чате.
 const statsStore = createStore(STATS_FILE, {}, { debounceMs: 2000 });

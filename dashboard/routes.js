@@ -9,12 +9,13 @@ const referralsManager = require('../config/referralsManager');
 const warningsManager = require('../config/warningsManager');
 const { loadYoutube, saveYoutube } = require('../utils/youtubeRSS');
 const settings = require('../config/settings');
+const { dataPath, uploadPath, toStoredPath } = require('../config/paths');
 const { createStore } = require('../utils/jsonStore');
 const fs = require('fs');
 const path = require('path');
 
 // ============= СИСТЕМА РОЛЕЙ НА САЙТЕ =============
-const siteRolesFile = path.join(__dirname, '..', 'data', 'site-roles.json');
+const siteRolesFile = dataPath('site-roles.json');
 const siteRolesStore = createStore(siteRolesFile, { roles: [], users: {} });
 
 function loadSiteRoles() {
@@ -184,7 +185,7 @@ const multer = require('multer');
 
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
-        const userDir = path.join(__dirname, '..', 'uploads', req.user.id);
+        const userDir = uploadPath(req.user.id);
         if (!fs.existsSync(userDir)) {
             fs.mkdirSync(userDir, { recursive: true });
         }
@@ -413,7 +414,7 @@ router.get('/admin/create-role', isAdmin, (req, res) => {
 });
 
 router.get('/admin/logs', isAdmin, (req, res) => {
-    const logsFile = path.join(__dirname, '..', 'data', 'logs.json');
+    const logsFile = dataPath('logs.json');
     const logs = readJson(logsFile, []);
     res.render('admin/logs', { user: req.user, logs });
 });
@@ -435,14 +436,15 @@ router.post('/api/upload-music', isAuthenticated, upload.single('audio'), (req, 
 
     const track = {
         id: Date.now(),
+        userId: req.user.id,
         filename: req.file.filename,
         originalName: req.file.originalname,
         size: req.file.size,
-        path: req.file.path,
+        path: toStoredPath(req.file.path),
         uploadedAt: new Date().toISOString()
     };
 
-    const userTracksFile = path.join(__dirname, '..', 'data', 'user-tracks.json');
+    const userTracksFile = dataPath('user-tracks.json');
     const data = readJson(userTracksFile, {});
     if (!data[req.user.id]) data[req.user.id] = [];
     data[req.user.id].push(track);
@@ -452,7 +454,7 @@ router.post('/api/upload-music', isAuthenticated, upload.single('audio'), (req, 
 });
 
 router.get('/api/my-tracks', isAuthenticated, (req, res) => {
-    const userTracksFile = path.join(__dirname, '..', 'data', 'user-tracks.json');
+    const userTracksFile = dataPath('user-tracks.json');
     const data = readJson(userTracksFile, {});
     const tracks = data[req.user.id] || [];
     res.json({ tracks });
@@ -1135,7 +1137,7 @@ router.get('/admin/give-role', isSuperAdmin, (req, res) => {
 });
 // ====== ПОЛУЧИТЬ КОНТАКТЫ АДМИНОВ ======
 router.get('/api/admins', isAuthenticated, (req, res) => {
-    const adminsFile = path.join(__dirname, '..', 'data', 'admins.json');
+    const adminsFile = dataPath('admins.json');
     const data = readJson(adminsFile, { admins: [] });
     res.json({ admins: Array.isArray(data.admins) ? data.admins : [] });
 });
@@ -1207,7 +1209,7 @@ router.post('/api/admin/remove-role-purchase', isSuperAdmin, async (req, res) =>
 });
 // ====== СТРАНИЦА КОМАНДЫ ======
 router.get('/team', isAuthenticated, async (req, res) => {
-    const teamFile = path.join(__dirname, '..', 'data', 'team.json');
+    const teamFile = dataPath('team.json');
     const teamData = readJson(teamFile, { roles: {} });
     if (!teamData.roles || typeof teamData.roles !== 'object') teamData.roles = {};
 

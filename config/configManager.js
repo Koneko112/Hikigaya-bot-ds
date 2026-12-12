@@ -1,7 +1,7 @@
-const path = require('path');
 const { createStore } = require('../utils/jsonStore');
+const { dataPath } = require('./paths');
 
-const CONFIG_FILE = path.join(__dirname, '..', 'data', 'config.json');
+const CONFIG_FILE = dataPath('config.json');
 
 const defaultConfig = {
     prefix: '!',

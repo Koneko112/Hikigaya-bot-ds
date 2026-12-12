@@ -1,7 +1,7 @@
-const path = require('path');
 const { createStore } = require('../utils/jsonStore');
+const { dataPath } = require('./paths');
 
-const REFERRALS_FILE = path.join(__dirname, '..', 'data', 'referrals.json');
+const REFERRALS_FILE = dataPath('referrals.json');
 const store = createStore(REFERRALS_FILE, {});
 
 function getData() {

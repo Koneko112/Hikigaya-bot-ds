@@ -1,7 +1,7 @@
-const path = require('path');
 const { createStore } = require('../utils/jsonStore');
+const { dataPath } = require('./paths');
 
-const WARNINGS_FILE = path.join(__dirname, '..', 'data', 'warnings.json');
+const WARNINGS_FILE = dataPath('warnings.json');
 const store = createStore(WARNINGS_FILE, { guilds: {} });
 
 function normalize() {
