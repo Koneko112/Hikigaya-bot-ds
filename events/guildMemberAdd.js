@@ -1,0 +1,94 @@
+const configManager = require('../config/configManager');
+const referralsManager = require('../config/referralsManager');
+const settings = require('../config/settings');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+
+module.exports = {
+    name: 'guildMemberAdd',
+    async execute(member) {
+        if (member.user.bot) return;
+
+        const config = configManager.getConfig();
+
+        // ===== ПРИВЕТСТВЕННОЕ СООБЩЕНИЕ =====
+        if (config.welcomeMessage) {
+            const channel = member.guild.systemChannel;
+            if (channel) {
+                const message = config.welcomeMessage.replace('{user}', `<@${member.id}>`);
+                channel.send(message).catch(() => {});
+            }
+        }
+
+        // ===== РЕФЕРАЛЬНАЯ СИСТЕМА =====
+        try {
+            const result = referralsManager.confirmJoin(member.id, 500);
+            if (result) {
+                console.log(`✅ Реферал: ${member.user.tag} пришёл по приглашению от ${result.referrerId}`);
+
+                // Деньги начисляются на сайте в разделе «Рефералы» (однократно).
+                const referrer = await member.guild.members.fetch(result.referrerId).catch(() => null);
+                if (referrer) {
+                    referrer.send(`🎉 ${member.user.tag} присоединился по твоему приглашению!\n` +
+                        `Забери бонус **${result.bonus}** монет на сайте в разделе «Рефералы».`)
+                        .catch(() => {});
+                }
+            }
+        } catch (error) {
+            console.error('Ошибка в реферальной системе:', error);
+        }
+
+        // ===== ВЕРИФИКАЦИЯ =====
+        try {
+            let tempRole = member.guild.roles.cache.find((role) => role.name === settings.unverifiedRoleName);
+            if (!tempRole) {
+                tempRole = await member.guild.roles.create({
+                    name: settings.unverifiedRoleName,
+                    color: '#ff0000',
+                    permissions: [],
+                    reason: 'Автоматическая роль для верификации',
+                });
+            }
+            await member.roles.add(tempRole).catch(() => {});
+
+            const channel = member.guild.channels.cache.find((c) => c.name === settings.verifyChannelName);
+            if (!channel) {
+                console.log('Канал для верификации не найден');
+                return;
+            }
+
+            const embed = new EmbedBuilder()
+                .setColor(0xfdcb6e)
+                .setTitle('🆕 Новый участник')
+                .setDescription(
+                    `**Пользователь:** ${member} (${member.user.tag})\n` +
+                    `**ID:** ${member.id}\n` +
+                    `**Аккаунт создан:** ${member.user.createdAt.toLocaleDateString('ru-RU')}`,
+                )
+                .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+                .setFooter({ text: 'Выберите действие для этого пользователя' });
+
+            const row = new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                    .setCustomId(`verify_${member.id}_friend`)
+                    .setLabel('🎮 Друг стримера')
+                    .setStyle(ButtonStyle.Success),
+                new ButtonBuilder()
+                    .setCustomId(`verify_${member.id}_subscriber`)
+                    .setLabel('📺 Подписчик')
+                    .setStyle(ButtonStyle.Primary),
+                new ButtonBuilder()
+                    .setCustomId(`verify_${member.id}_kick`)
+                    .setLabel('❌ Отказать')
+                    .setStyle(ButtonStyle.Danger),
+            );
+
+            await channel.send({
+                content: `<@&${settings.supportRoleId}>`,
+                embeds: [embed],
+                components: [row],
+            });
+        } catch (error) {
+            console.error('Ошибка в верификации:', error);
+        }
+    },
+};

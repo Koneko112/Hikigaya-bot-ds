@@ -1,0 +1,37 @@
+{
+  "plans": [
+    {
+      "id": "sponsor",
+      "name": "Sponsor",
+      "price": 100,
+      "currency": "RUB",
+      "duration": 30,
+      "durationUnit": "days",
+      "color": "#00ff88",
+      "position": 5,
+      "permissions": [
+        "MuteMembers",
+        "MoveMembers"
+      ],
+      "description": "Может мутить и перемещать участников"
+    },
+    {
+      "id": "elite",
+      "name": "Elite",
+      "price": 400,
+      "currency": "RUB",
+      "duration": 90,
+      "durationUnit": "days",
+      "color": "#ff6b6b",
+      "position": 10,
+      "permissions": [
+        "BanMembers",
+        "KickMembers",
+        "MuteMembers",
+        "MoveMembers"
+      ],
+      "description": "Полный доступ к модерации"
+    }
+  ],
+  "purchases": {}
+}

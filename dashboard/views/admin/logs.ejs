@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Журнал действий</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <a href="/" class="nav-brand"><span class="brand-mark">HIKIGAYA</span><span class="brand-sep">//</span><span class="brand-sub">PANEL</span></a>
+            <div class="nav-menu">
+                <a href="/dashboard">📊 Панель</a>
+                <a href="/profile">👤 Профиль</a>
+                <a href="/shop">🛒 Магазин</a>
+                <a href="/youtube">📺 YouTube</a>
+                <a href="/admin" style="color: #e8e8ef; background: rgba(255,255,255,0.07);">⚙️ Админ</a>
+                <a href="/logout" style="color: #ff6b6b;">🚪 Выйти</a>
+            </div>
+        </div>
+    </nav>
+    <div class="container">
+        <h1>📜 Журнал действий</h1>
+        <p><a href="/admin" style="color: #8b8b96;">← Назад</a></p>
+
+        <% const entries = Array.isArray(logs) ? logs.slice().reverse().slice(0, 200) : []; %>
+
+        <% if (entries.length === 0) { %>
+            <div style="text-align: center; padding: 60px 20px; color: #8b8b96; background: #0f0f13; border-radius: 16px; border: 1px solid rgba(255,255,255,0.10);">
+                <span style="font-size: 4rem; display: block; margin-bottom: 16px;">🗒️</span>
+                Пока нет записей
+            </div>
+        <% } else { %>
+            <p style="color: #8b8b96;">Последние <%= entries.length %> записей (из <%= logs.length %>).</p>
+            <div style="overflow-x: auto; margin-top: 16px;">
+                <table style="width: 100%; border-collapse: collapse; background: #0f0f13; border-radius: 16px; overflow: hidden; border: 1px solid rgba(255,255,255,0.10);">
+                    <thead>
+                        <tr>
+                            <th style="padding: 12px 16px; text-align: left; background: rgba(255,255,255,0.055); color: #8b8b96;">Время</th>
+                            <th style="padding: 12px 16px; text-align: left; background: rgba(255,255,255,0.055); color: #8b8b96;">Действие</th>
+                            <th style="padding: 12px 16px; text-align: left; background: rgba(255,255,255,0.055); color: #8b8b96;">Пользователь</th>
+                            <th style="padding: 12px 16px; text-align: left; background: rgba(255,255,255,0.055); color: #8b8b96;">Модератор</th>
+                            <th style="padding: 12px 16px; text-align: left; background: rgba(255,255,255,0.055); color: #8b8b96;">Детали</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% entries.forEach(log => { %>
+                            <tr>
+                                <td style="padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.10); white-space: nowrap; color: #8b8b96;">
+                                    <%= log.timestamp ? new Date(log.timestamp).toLocaleString('ru-RU') : '—' %>
+                                </td>
+                                <td style="padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.10);"><%= log.action || '—' %></td>
+                                <td style="padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.10);"><code><%= log.userId || '—' %></code></td>
+                                <td style="padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.10);"><code><%= log.moderatorId || '—' %></code></td>
+                                <td style="padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.10); color: #8b8b96;"><%= log.details || '—' %></td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+        <% } %>
+    </div>
+    <footer class="footer">
+        © <%= new Date().getFullYear() %> HIKIGAYA // SYSTEM
+    </footer>
+</body>
+</html>

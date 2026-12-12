@@ -1,0 +1,1330 @@
+const express = require('express');
+const router = express.Router();
+const passport = require('passport');
+const economyManager = require('../config/economyManager');
+const configManager = require('../config/configManager');
+const shopManager = require('../config/shopManager');
+const paidRoles = require('../config/paidRolesManager');
+const referralsManager = require('../config/referralsManager');
+const warningsManager = require('../config/warningsManager');
+const { loadYoutube, saveYoutube } = require('../utils/youtubeRSS');
+const settings = require('../config/settings');
+const { createStore } = require('../utils/jsonStore');
+const fs = require('fs');
+const path = require('path');
+
+// ============= СИСТЕМА РОЛЕЙ НА САЙТЕ =============
+const siteRolesFile = path.join(__dirname, '..', 'data', 'site-roles.json');
+const siteRolesStore = createStore(siteRolesFile, { roles: [], users: {} });
+
+function loadSiteRoles() {
+    const data = siteRolesStore.get();
+    let changed = false;
+    if (!Array.isArray(data.roles)) {
+        data.roles = [];
+        changed = true;
+    }
+    if (!data.users || typeof data.users !== 'object') {
+        data.users = {};
+        changed = true;
+    }
+    if (changed) siteRolesStore.markDirty();
+    return data;
+}
+
+function saveSiteRoles(data) {
+    siteRolesStore.set(data);
+}
+
+/**
+ * Безопасно прочитать JSON-файл. Битый файл не роняет страницу.
+ */
+function readJson(file, fallback) {
+    try {
+        if (!fs.existsSync(file)) return fallback;
+        const raw = fs.readFileSync(file, 'utf8').trim();
+        if (!raw) return fallback;
+        return JSON.parse(raw);
+    } catch (error) {
+        console.error(`Не удалось прочитать ${path.basename(file)}:`, error.message);
+        return fallback;
+    }
+}
+
+/** Атомарная запись JSON (temp + rename). */
+function writeJson(file, data) {
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+        fs.renameSync(tmp, file);
+    } catch (error) {
+        console.error(`Не удалось записать ${path.basename(file)}:`, error.message);
+        try {
+            fs.writeFileSync(file, JSON.stringify(data, null, 2));
+        } catch (fallbackError) {
+            console.error('Резервная запись тоже не удалась:', fallbackError.message);
+        }
+    }
+}
+
+function hasPermission(userId, permission) {
+    const data = loadSiteRoles();
+    const userRoles = data.users[userId] || [];
+    for (const roleId of userRoles) {
+        const role = data.roles.find(r => r.id === roleId);
+        if (role && role.permissions && role.permissions.includes(permission)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ============= МИДЛВЭРЫ =============
+function isAuthenticated(req, res, next) {
+    if (req.isAuthenticated()) return next();
+    res.redirect('/');
+}
+
+function isAdmin(req, res, next) {
+    if (!req.isAuthenticated()) return res.redirect('/');
+
+    const userId = req.user.id;
+    if (settings.isAdmin(userId)) return next();
+
+    if (hasPermission(userId, 'mute') || hasPermission(userId, 'ban') || hasPermission(userId, 'roles') || hasPermission(userId, 'admin')) {
+        return next();
+    }
+
+    return res.redirect('/');
+}
+
+/**
+ * Полный админ: только владельцы из ADMIN_IDS или роль сайта с правом admin.
+ * Нужен для денег, конфигурации магазина и выдачи платных ролей.
+ */
+function isSuperAdmin(req, res, next) {
+    if (!req.isAuthenticated()) return res.redirect('/');
+    if (settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'admin')) return next();
+    return res.status(403).json({ success: false, error: 'Недостаточно прав' });
+}
+
+// ============= КЕШ УЧАСТНИКОВ =============
+let membersCache = {
+    data: null,
+    timestamp: 0,
+    ttl: 60000
+};
+
+async function getCachedMembers(guildId) {
+    const now = Date.now();
+    if (membersCache.data && (now - membersCache.timestamp) < membersCache.ttl) {
+        return membersCache.data;
+    }
+    
+    try {
+        const client = global.discordClient;
+        if (!client) return [];
+        
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) return [];
+        
+        await guild.members.fetch();
+        const members = guild.members.cache.map(m => ({
+            id: m.id,
+            username: m.user.username,
+            avatar: m.user.displayAvatarURL(),
+            joinedAt: m.joinedAt,
+            roles: m.roles.cache.map(r => r.name).join(', ')
+        }));
+        
+        membersCache.data = members;
+        membersCache.timestamp = now;
+        return members;
+    } catch (error) {
+        console.error('Ошибка загрузки участников:', error);
+        return [];
+    }
+}
+
+// ============= ПОЛУЧЕНИЕ РОЛИ ПОЛЬЗОВАТЕЛЯ =============
+async function getUserHighestRole(userId, guildId) {
+    try {
+        const client = global.discordClient;
+        if (!client) return 'Пользователь';
+        
+        const guild = client.guilds.cache.get(guildId);
+        if (!guild) return 'Пользователь';
+        
+        let member = guild.members.cache.get(userId);
+        if (!member) {
+            try {
+                member = await guild.members.fetch(userId);
+            } catch {
+                return 'Пользователь';
+            }
+        }
+        
+        const highestRole = member.roles.cache
+            .filter(r => r.id !== guild.id)
+            .sort((a, b) => b.position - a.position)
+            .first();
+        
+        return highestRole ? highestRole.name : 'Пользователь';
+    } catch {
+        return 'Пользователь';
+    }
+}
+
+// ============= РЕФЕРАЛЬНАЯ СИСТЕМА =============
+// Рефералы живут в referralsManager (кэш + атомарная запись).
+
+// ============= ЗАГРУЗКА МУЗЫКИ =============
+const multer = require('multer');
+
+const storage = multer.diskStorage({
+    destination: (req, file, cb) => {
+        const userDir = path.join(__dirname, '..', 'uploads', req.user.id);
+        if (!fs.existsSync(userDir)) {
+            fs.mkdirSync(userDir, { recursive: true });
+        }
+        cb(null, userDir);
+    },
+    filename: (req, file, cb) => {
+        const unique = Date.now() + '-' + Math.round(Math.random() * 1E9);
+        cb(null, unique + path.extname(file.originalname));
+    }
+});
+
+const upload = multer({
+    storage,
+    fileFilter: (req, file, cb) => {
+        const allowed = ['.mp3', '.flac', '.wav', '.ogg', '.m4a'];
+        const ext = path.extname(file.originalname).toLowerCase();
+        if (allowed.includes(ext)) {
+            cb(null, true);
+        } else {
+            cb(new Error('Неподдерживаемый формат'), false);
+        }
+    },
+    limits: { fileSize: (settings.maxUploadMb || 50) * 1024 * 1024 }
+});
+
+// ============= МАРШРУТЫ =============
+router.get('/', (req, res) => {
+    res.render('index', { user: req.user });
+});
+
+function discordAuthConfigured() {
+    return Boolean(settings.clientId && settings.clientSecret && settings.callbackUrl);
+}
+
+router.get('/auth/discord', (req, res, next) => {
+    if (!discordAuthConfigured()) {
+        return res.status(503).send('Вход через Discord не настроен: задайте CLIENT_ID, CLIENT_SECRET и CALLBACK_URL.');
+    }
+    return passport.authenticate('discord')(req, res, next);
+});
+router.get('/auth/discord/callback',
+    (req, res, next) => {
+        if (!discordAuthConfigured()) {
+            return res.status(503).send('Вход через Discord не настроен.');
+        }
+        return passport.authenticate('discord', { failureRedirect: '/' })(req, res, next);
+    },
+    (req, res) => res.redirect('/dashboard')
+);
+
+router.get('/logout', (req, res) => {
+    req.logout(() => res.redirect('/'));
+});
+
+router.get('/dashboard', isAuthenticated, (req, res) => {
+    const config = configManager.getConfig();
+    const users = economyManager.getAllUsers();
+    const canAdmin = settings.isAdmin(req.user.id)
+        || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(req.user.id, permission));
+    res.render('dashboard', { user: req.user, config, users, canAdmin });
+});
+
+router.get('/profile', isAuthenticated, async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const balance = economyManager.getUserBalance(userId);
+        const userData = economyManager.getUserData(userId);
+        const guildId = settings.guildId;
+        const role = await getUserHighestRole(userId, guildId);
+
+        const userStats = require('../commands/profile').getUserStats(userId);
+        const userInventory = economyManager.getInventory(userId);
+
+        res.render('profile', {
+            user: req.user,
+            balance: balance || 0,
+            totalEarned: userData.total_earned || 0,
+            totalSpent: userData.total_spent || 0,
+            messages: userStats.messages || 0,
+            commands: userStats.commands || 0,
+            userData: userData,
+            role: role,
+            inventory: userInventory
+        });
+    } catch (error) {
+        console.error('Ошибка профиля:', error);
+        res.status(500).send('Ошибка загрузки профиля');
+    }
+});
+
+router.get('/shop', isAuthenticated, async (req, res) => {
+    try {
+        const shop = shopManager.getShop();
+        const balance = economyManager.getUserBalance(req.user.id);
+        
+        const guildId = settings.guildId;
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        let userRoles = [];
+        if (guild) {
+            try {
+                const member = await guild.members.fetch(req.user.id);
+                userRoles = member.roles.cache.map(r => r.id);
+            } catch (e) {}
+        }
+        
+        res.render('shop', {
+            user: req.user,
+            items: shop.items || [],
+            roles: shop.roles || [],
+            balance: balance || 0,
+            userRoles: userRoles
+        });
+    } catch (error) {
+        console.error('Ошибка загрузки магазина:', error);
+        res.status(500).send('Ошибка загрузки магазина');
+    }
+});
+
+router.get('/youtube', isAuthenticated, (req, res) => {
+    const youtubeData = loadYoutube();
+    res.render('youtube', { user: req.user, channels: youtubeData.channels });
+});
+
+router.get('/referrals', isAuthenticated, (req, res) => {
+    const userRef = referralsManager.getUser(req.user.id);
+    const code = referralsManager.ensureCode(req.user.id);
+    const inviteLink = `${req.protocol}://${req.get('host')}/invite/${code}`;
+
+    res.render('referrals', {
+        user: req.user,
+        refCode: code,
+        inviteLink: inviteLink,
+        invited: userRef.invited || [],
+        bonus: userRef.bonus || 0,
+        reward: userRef.bonus || 0
+    });
+});
+
+router.get('/invite/:code', (req, res) => {
+    const found = referralsManager.findByCode(req.params.code);
+    if (!found) {
+        return res.status(404).send('Неверный код приглашения');
+    }
+
+    req.session.referrerId = found.userId;
+
+    res.render('invite', {
+        user: req.user,
+        referrerId: found.userId,
+        code: found.entry.code
+    });
+});
+
+// ============= АДМИН-ПАНЕЛЬ =============
+router.get('/admin', isAdmin, (req, res) => {
+    const users = economyManager.getAllUsers();
+    const totalBalance = users.reduce((sum, u) => sum + (u.balance || 0), 0);
+    res.render('admin/dashboard', { user: req.user, stats: { totalUsers: users.length, totalBalance } });
+});
+
+router.get('/admin/users', isAdmin, (req, res) => {
+    const users = economyManager.getAllUsers();
+    res.render('admin/users', { user: req.user, users });
+});
+
+router.get('/admin/all-users', isAdmin, async (req, res) => {
+    try {
+        const guildId = settings.guildId;
+        const members = await getCachedMembers(guildId);
+        res.render('admin/all-users', { user: req.user, members });
+    } catch (error) {
+        console.error('Ошибка загрузки участников:', error);
+        res.status(500).send('Ошибка загрузки участников');
+    }
+});
+
+router.get('/admin/youtube', isAdmin, (req, res) => {
+    const youtubeData = loadYoutube();
+    res.render('admin/youtube', { user: req.user, channels: youtubeData.channels });
+});
+
+router.get('/admin/settings', isSuperAdmin, (req, res) => {
+    const config = configManager.getConfig();
+    res.render('admin/settings', { user: req.user, config });
+});
+
+router.post('/api/config', isSuperAdmin, (req, res) => {
+    const prefix = String(req.body.prefix || '').trim();
+    const welcomeMessage = String(req.body.welcomeMessage || '').trim();
+    const dailyAmount = Number.parseInt(req.body.dailyAmount, 10);
+
+    if (!prefix || prefix.length > 5) {
+        return res.status(400).send('Префикс должен быть от 1 до 5 символов');
+    }
+    if (welcomeMessage.length > 500) {
+        return res.status(400).send('Приветственное сообщение слишком длинное');
+    }
+    if (!Number.isFinite(dailyAmount) || dailyAmount < 0 || dailyAmount > 1000000) {
+        return res.status(400).send('Некорректная сумма ежедневного бонуса');
+    }
+
+    configManager.updateConfig({
+        prefix,
+        welcomeMessage,
+        economy: { dailyAmount },
+    });
+
+    res.redirect('/admin/settings');
+});
+
+router.get('/admin/moderation', isAdmin, (req, res) => {
+    res.render('admin/moderation', { user: req.user });
+});
+
+router.get('/admin/roles', isAdmin, (req, res) => {
+    const data = loadSiteRoles();
+    res.render('admin/roles', {
+        user: req.user,
+        roles: data.roles,
+        users: data.users
+    });
+});
+
+router.get('/admin/create-role', isAdmin, (req, res) => {
+    res.render('admin/create-role', { user: req.user });
+});
+
+router.get('/admin/logs', isAdmin, (req, res) => {
+    const logsFile = path.join(__dirname, '..', 'data', 'logs.json');
+    const logs = readJson(logsFile, []);
+    res.render('admin/logs', { user: req.user, logs });
+});
+
+router.get('/warnings', isAdmin, (req, res) => {
+    const warnings = warningsManager.getAllWarnings();
+    res.render('warnings', { user: req.user, warnings });
+});
+
+// ============= ЗАГРУЗКА МУЗЫКИ =============
+router.get('/upload-music', isAuthenticated, (req, res) => {
+    res.render('upload-music', { user: req.user });
+});
+
+router.post('/api/upload-music', isAuthenticated, upload.single('audio'), (req, res) => {
+    if (!req.file) {
+        return res.json({ success: false, error: 'Файл не загружен' });
+    }
+
+    const track = {
+        id: Date.now(),
+        filename: req.file.filename,
+        originalName: req.file.originalname,
+        size: req.file.size,
+        path: req.file.path,
+        uploadedAt: new Date().toISOString()
+    };
+
+    const userTracksFile = path.join(__dirname, '..', 'data', 'user-tracks.json');
+    const data = readJson(userTracksFile, {});
+    if (!data[req.user.id]) data[req.user.id] = [];
+    data[req.user.id].push(track);
+    writeJson(userTracksFile, data);
+
+    res.json({ success: true, message: `Файл "${req.file.originalname}" загружен!` });
+});
+
+router.get('/api/my-tracks', isAuthenticated, (req, res) => {
+    const userTracksFile = path.join(__dirname, '..', 'data', 'user-tracks.json');
+    const data = readJson(userTracksFile, {});
+    const tracks = data[req.user.id] || [];
+    res.json({ tracks });
+});
+
+// ============= ПОЛУЧЕНИЕ РОЛЕЙ С DISCORD =============
+router.get('/api/guild-roles', isAdmin, async (req, res) => {
+    try {
+        const guildId = settings.guildId;
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        
+        if (!guild) {
+            return res.json({ success: false, error: 'Сервер не найден' });
+        }
+
+        const roles = guild.roles.cache
+            .filter(role => role.id !== guild.id)
+            .map(role => ({
+                id: role.id,
+                name: role.name,
+                color: role.color ? `#${role.color.toString(16).padStart(6, '0')}` : '#99aab5',
+                position: role.position
+            }))
+            .sort((a, b) => b.position - a.position);
+
+        res.json({ success: true, roles });
+    } catch (error) {
+        console.error('Ошибка получения ролей:', error);
+        res.json({ success: false, error: 'Ошибка получения ролей' });
+    }
+});
+
+// ============= API ЭНДПОИНТЫ =============
+router.post('/api/admin/economy/add', isSuperAdmin, (req, res) => {
+    const amount = Number.parseInt(req.body.amount, 10);
+    const userId = String(req.body.userId || '').trim();
+    if (!/^\d{5,25}$/.test(userId) || !Number.isFinite(amount) || amount === 0) {
+        return res.status(400).json({ success: false, error: 'Укажите корректные userId и amount' });
+    }
+    if (Math.abs(amount) > 1_000_000_000) {
+        return res.status(400).json({ success: false, error: 'Слишком большая сумма' });
+    }
+    economyManager.addBalance(userId, amount);
+    res.json({ success: true, balance: economyManager.getUserBalance(userId) });
+});
+
+router.post('/api/admin/economy/remove', isSuperAdmin, (req, res) => {
+    const amount = Number.parseInt(req.body.amount, 10);
+    const userId = String(req.body.userId || '').trim();
+    if (!/^\d{5,25}$/.test(userId) || !Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({ success: false, error: 'Укажите корректные userId и amount' });
+    }
+    if (amount > 1_000_000_000) {
+        return res.status(400).json({ success: false, error: 'Слишком большая сумма' });
+    }
+    economyManager.addBalance(userId, -amount);
+    res.json({ success: true, balance: economyManager.getUserBalance(userId) });
+});
+
+router.post('/api/admin/youtube/add', isSuperAdmin, (req, res) => {
+    const { channelId, channelName } = req.body;
+    if (!channelId || !channelName) return res.status(400).json({ error: 'Укажите ID и название' });
+
+    const youtubeData = loadYoutube();
+    if (youtubeData.channels.find(c => c.channelId === channelId)) {
+        return res.status(400).json({ error: 'Канал уже отслеживается' });
+    }
+    youtubeData.channels.push({ channelId, channelName, discordChannelId: null, lastVideoId: null, addedAt: new Date().toISOString() });
+    saveYoutube(youtubeData);
+    res.redirect('/admin/youtube');
+});
+
+router.post('/api/admin/youtube/remove', isSuperAdmin, (req, res) => {
+    const { channelId } = req.body;
+    const youtubeData = loadYoutube();
+    youtubeData.channels = youtubeData.channels.filter(c => c.channelId !== channelId);
+    saveYoutube(youtubeData);
+    res.redirect('/admin/youtube');
+});
+
+router.post('/api/shop/buy', isAuthenticated, (req, res) => {
+    const userId = req.user.id;
+    const item = shopManager.getItem(req.body.itemId);
+    if (!item) return res.redirect('/shop?error=Товар не найден');
+
+    // Атомарно: либо списали и выдали, либо не хватило денег.
+    if (!economyManager.trySpend(userId, item.price)) {
+        return res.redirect('/shop?error=Недостаточно средств');
+    }
+
+    try {
+        economyManager.addToInventory(userId, {
+            id: item.id,
+            name: item.name,
+            price: item.price,
+            purchasedAt: new Date().toISOString(),
+        });
+    } catch (error) {
+        economyManager.addBalance(userId, item.price);
+        console.error('Не удалось выдать предмет:', error);
+        return res.redirect('/shop?error=Ошибка выдачи предмета');
+    }
+
+    res.redirect('/shop?success=Покупка успешна');
+});
+
+router.post('/api/shop/buy-role', isAuthenticated, async (req, res) => {
+    try {
+        const { roleId } = req.body;
+        const userId = req.user.id;
+
+        const roleData = shopManager.getRole(roleId);
+        if (!roleData) {
+            return res.json({ success: false, error: 'Роль не найдена в магазине' });
+        }
+        
+        const guildId = settings.guildId;
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        if (!guild) {
+            return res.json({ success: false, error: 'Сервер не найден' });
+        }
+        
+        const member = await guild.members.fetch(userId).catch(() => null);
+        if (!member) {
+            return res.json({ success: false, error: 'Пользователь не найден' });
+        }
+        
+        const role = await guild.roles.fetch(roleId).catch(() => null);
+        if (!role) {
+            return res.json({ success: false, error: 'Роль не найдена на сервере' });
+        }
+        
+        if (member.roles.cache.has(roleId)) {
+            return res.json({ success: false, error: 'У вас уже есть эта роль!' });
+        }
+
+        // Списываем до выдачи, но при ошибке возвращаем деньги.
+        if (!economyManager.trySpend(userId, roleData.price)) {
+            return res.json({ success: false, error: `Недостаточно средств! Нужно ${roleData.price} монет` });
+        }
+
+        try {
+            await member.roles.add(role);
+        } catch (error) {
+            economyManager.addBalance(userId, roleData.price);
+            throw error;
+        }
+
+        res.json({ success: true, message: `Вы купили роль ${role.name} за ${roleData.price} монет!` });
+        
+    } catch (error) {
+        console.error('Ошибка покупки роли:', error);
+        res.json({ success: false, error: 'Ошибка сервера: ' + error.message });
+    }
+});
+
+router.post('/api/admin/roles/create', isSuperAdmin, (req, res) => {
+    const { name, permissions } = req.body;
+    if (!name) return res.json({ success: false, error: 'Укажите название роли' });
+    
+    const data = loadSiteRoles();
+    const id = name.toLowerCase().replace(/\s/g, '-');
+    
+    if (data.roles.find(r => r.id === id)) {
+        return res.json({ success: false, error: 'Роль с таким ID уже существует' });
+    }
+    
+    const perms = permissions ? permissions.split(',').map(p => p.trim()) : [];
+    data.roles.push({ id, name, permissions: perms });
+    saveSiteRoles(data);
+    res.json({ success: true, message: `Роль "${name}" создана!` });
+});
+
+router.post('/api/admin/roles/assign', isSuperAdmin, (req, res) => {
+    const { userId, roleId } = req.body;
+    if (!userId || !roleId) return res.json({ success: false, error: 'Укажите пользователя и роль' });
+    
+    const data = loadSiteRoles();
+    if (!data.roles.find(r => r.id === roleId)) {
+        return res.json({ success: false, error: 'Роль не найдена' });
+    }
+    
+    if (!data.users[userId]) data.users[userId] = [];
+    if (data.users[userId].includes(roleId)) {
+        return res.json({ success: false, error: 'У пользователя уже есть эта роль' });
+    }
+    
+    data.users[userId].push(roleId);
+    saveSiteRoles(data);
+    res.json({ success: true, message: `Роль назначена!` });
+});
+
+router.post('/api/admin/roles/remove', isSuperAdmin, (req, res) => {
+    const { userId, roleId } = req.body;
+    if (!userId || !roleId) return res.json({ success: false, error: 'Укажите пользователя и роль' });
+    
+    const data = loadSiteRoles();
+    if (data.users[userId]) {
+        data.users[userId] = data.users[userId].filter(r => r !== roleId);
+        if (data.users[userId].length === 0) delete data.users[userId];
+        saveSiteRoles(data);
+    }
+    res.json({ success: true, message: `Роль убрана!` });
+});
+
+router.post('/api/admin/roles/delete', isSuperAdmin, (req, res) => {
+    const { roleId } = req.body;
+    if (!roleId) return res.json({ success: false, error: 'Укажите ID роли' });
+    
+    const data = loadSiteRoles();
+    data.roles = data.roles.filter(r => r.id !== roleId);
+    for (const userId in data.users) {
+        data.users[userId] = data.users[userId].filter(r => r !== roleId);
+        if (data.users[userId].length === 0) delete data.users[userId];
+    }
+    saveSiteRoles(data);
+    res.json({ success: true, message: `Роль удалена!` });
+});
+
+router.post('/api/admin/create-role', isSuperAdmin, async (req, res) => {
+    try {
+        const { name, color } = req.body;
+        
+        if (!name) {
+            return res.json({ success: false, error: 'Укажите название роли' });
+        }
+
+        const guildId = settings.guildId;
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        
+        if (!guild) {
+            return res.json({ success: false, error: 'Сервер не найден' });
+        }
+
+        const role = await guild.roles.create({
+            name: name,
+            color: color || '#99aab5',
+            reason: 'Создана через сайт',
+            permissions: []
+        });
+
+        shopManager.addRole({
+            id: role.id,
+            name: role.name,
+            price: 500,
+            color: color || '#99aab5',
+        });
+
+        res.json({
+            success: true,
+            message: `Роль "${role.name}" создана и добавлена в магазин за 500 монет!`,
+            roleId: role.id
+        });
+
+    } catch (error) {
+        console.error('❌ Ошибка создания роли:', error);
+        res.json({ success: false, error: 'Ошибка сервера: ' + error.message });
+    }
+});
+
+router.post('/api/admin/mute', async (req, res) => {
+    if (!req.isAuthenticated()) {
+        return res.json({ success: false, error: 'Не авторизован' });
+    }
+    
+    if (!settings.isAdmin(req.user.id) && !hasPermission(req.user.id, 'mute')) {
+        return res.json({ success: false, error: 'У вас нет права на мут' });
+    }
+    
+    try {
+        const { userId, duration, reason } = req.body;
+        
+        if (!userId || !duration) {
+            return res.json({ success: false, error: 'Укажите ID пользователя и длительность' });
+        }
+
+        const guildId = settings.guildId;
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        
+        if (!guild) {
+            return res.json({ success: false, error: 'Сервер не найден' });
+        }
+
+        let member;
+        try {
+            member = await guild.members.fetch(userId);
+        } catch {
+            return res.json({ success: false, error: 'Пользователь не найден' });
+        }
+
+        if (!member.moderatable) {
+            return res.json({ success: false, error: 'Бот не может замутить этого пользователя' });
+        }
+
+        const ms = require('ms');
+        const durationMs = ms(duration);
+        if (!durationMs) {
+            return res.json({ success: false, error: 'Неверный формат времени' });
+        }
+
+        await member.timeout(durationMs, reason || 'Мут через сайт');
+        res.json({ success: true, message: `Пользователь замучен на ${duration}` });
+
+    } catch (error) {
+        console.error('❌ Ошибка мута:', error);
+        res.json({ success: false, error: 'Ошибка сервера: ' + error.message });
+    }
+});
+
+router.post('/api/admin/ban', async (req, res) => {
+    if (!req.isAuthenticated()) {
+        return res.json({ success: false, error: 'Не авторизован' });
+    }
+    
+    if (!settings.isAdmin(req.user.id) && !hasPermission(req.user.id, 'ban')) {
+        return res.json({ success: false, error: 'У вас нет права на бан' });
+    }
+    
+    try {
+        const { userId, reason } = req.body;
+        
+        if (!userId) {
+            return res.json({ success: false, error: 'Укажите ID пользователя' });
+        }
+
+        const guildId = settings.guildId;
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        
+        if (!guild) {
+            return res.json({ success: false, error: 'Сервер не найден' });
+        }
+
+        let member;
+        try {
+            member = await guild.members.fetch(userId);
+        } catch {
+            return res.json({ success: false, error: 'Пользователь не найден' });
+        }
+
+        if (!member.bannable) {
+            return res.json({ success: false, error: 'Бот не может забанить этого пользователя' });
+        }
+
+        await member.ban({ reason: reason || 'Бан через сайт' });
+        res.json({ success: true, message: 'Пользователь забанен' });
+
+    } catch (error) {
+        console.error('❌ Ошибка бана:', error);
+        res.json({ success: false, error: 'Ошибка сервера: ' + error.message });
+    }
+});
+
+router.post('/api/admin/role', async (req, res) => {
+    if (!req.isAuthenticated()) {
+        return res.json({ success: false, error: 'Не авторизован' });
+    }
+    
+    if (!settings.isAdmin(req.user.id) && !hasPermission(req.user.id, 'roles')) {
+        return res.json({ success: false, error: 'У вас нет права на выдачу ролей' });
+    }
+    
+    try {
+        const { userId, roleId, action } = req.body;
+        
+        if (!userId || !roleId) {
+            return res.json({ success: false, error: 'Укажите ID пользователя и роль' });
+        }
+
+        const guildId = settings.guildId;
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        
+        if (!guild) {
+            return res.json({ success: false, error: 'Сервер не найден' });
+        }
+
+        let member;
+        try {
+            member = await guild.members.fetch(userId);
+        } catch {
+            return res.json({ success: false, error: 'Пользователь не найден' });
+        }
+
+        const role = await guild.roles.fetch(roleId);
+        if (!role) {
+            return res.json({ success: false, error: 'Роль не найдена' });
+        }
+
+        if (action === 'add') {
+            await member.roles.add(role);
+            res.json({ success: true, message: `Роль ${role.name} выдана` });
+        } else {
+            await member.roles.remove(role);
+            res.json({ success: true, message: `Роль ${role.name} убрана` });
+        }
+
+    } catch (error) {
+        console.error('❌ Ошибка выдачи роли:', error);
+        res.json({ success: false, error: 'Ошибка сервера: ' + error.message });
+    }
+});
+
+router.post('/api/referrals/claim', isAuthenticated, (req, res) => {
+    // Бонус начисляется только за приглашённых, которые реально зашли на сервер.
+    const claimed = referralsManager.claimBonuses(req.user.id, 500);
+    if (claimed.count === 0) {
+        return res.json({ success: false, error: 'Нет бонусов к получению. Приглашённый должен сначала зайти на сервер.' });
+    }
+
+    economyManager.addBalance(req.user.id, claimed.amount);
+
+    res.json({
+        success: true,
+        message: `Вы получили ${claimed.amount} монет за ${claimed.count} приглашений!`,
+    });
+});
+
+router.post('/api/referrals/confirm', isAuthenticated, async (req, res) => {
+    const { code } = req.body;
+    const userId = req.user.id;
+
+    const found = referralsManager.findByCode(code);
+    if (!found) {
+        return res.json({ success: false, error: 'Неверный код приглашения' });
+    }
+    if (found.userId === userId) {
+        return res.json({ success: false, error: 'Нельзя пригласить самого себя!' });
+    }
+
+    const added = referralsManager.addInvite(found.userId, {
+        id: userId,
+        username: req.user.username,
+        claimed: false,
+        joined: false,
+        invitedAt: new Date().toISOString(),
+    });
+
+    if (!added) {
+        return res.json({ success: false, error: 'Вы уже были приглашены этим пользователем' });
+    }
+
+    // Если приглашённый уже на сервере, guildMemberAdd повторно не сработает —
+    // отмечаем вход сразу, чтобы бонус можно было забрать.
+    try {
+        const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+        const alreadyMember = guild && (guild.members.cache.has(userId) || await guild.members.fetch(userId).catch(() => null));
+        if (alreadyMember) referralsManager.confirmJoin(userId, 500);
+    } catch (error) {
+        console.error('Не удалось отметить реферала как зашедшего:', error.message);
+    }
+
+    res.json({ success: true, message: '✅ Приглашение подтверждено!' });
+});
+
+router.post('/api/warnings/clear', isAdmin, (req, res) => {
+    const userId = String(req.body.userId || '').trim();
+    const guildId = String(req.body.guildId || settings.guildId);
+    if (!userId) return res.status(400).json({ success: false, error: 'Укажите userId' });
+
+    warningsManager.clearWarnings(guildId, userId);
+    res.json({ success: true, message: 'Варны очищены' });
+});
+// ============= СМЕНА РОЛИ В DISCORD =============
+router.post('/api/admin/set-role', isAdmin, async (req, res) => {
+    try {
+        const { userId, roleId } = req.body;
+        const guildId = settings.guildId;
+        
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        if (!guild) {
+            return res.json({ success: false, error: 'Сервер не найден' });
+        }
+
+        const member = await guild.members.fetch(userId).catch(() => null);
+        if (!member) {
+            return res.json({ success: false, error: 'Пользователь не найден' });
+        }
+
+        // УДАЛЯЕМ ТОЛЬКО ВЫБРАННУЮ РОЛЬ, ЕСЛИ ОНА ЕСТЬ
+        if (roleId === 'none') {
+            // Если выбрано "Без роли" — убираем все роли, кроме @everyone
+            const rolesToRemove = member.roles.cache.filter(r => r.id !== guildId);
+            await member.roles.remove(rolesToRemove);
+            return res.json({ success: true, message: 'Все роли убраны!' });
+        }
+
+        const role = await guild.roles.fetch(roleId);
+        if (!role) {
+            return res.json({ success: false, error: 'Роль не найдена' });
+        }
+
+        // ПРОВЕРЯЕМ, ЕСТЬ ЛИ РОЛЬ
+        if (member.roles.cache.has(roleId)) {
+            // Если есть — убираем
+            await member.roles.remove(role);
+            return res.json({ success: true, message: `Роль "${role.name}" убрана!` });
+        } else {
+            // Если нет — добавляем
+            await member.roles.add(role);
+            return res.json({ success: true, message: `Роль "${role.name}" выдана!` });
+        }
+
+    } catch (error) {
+        console.error('Ошибка смены роли:', error);
+        res.json({ success: false, error: 'Ошибка сервера: ' + error.message });
+    }
+});
+// ============= ПОИСК ПОЛЬЗОВАТЕЛЕЙ (с кешем) =============
+let usersCache = {
+    data: null,
+    timestamp: 0,
+    ttl: 60000 // 1 минута
+};
+
+router.get('/api/users/search', isAdmin, async (req, res) => {
+    const query = req.query.q?.toLowerCase() || '';
+    
+    try {
+        const guildId = settings.guildId;
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        if (!guild) return res.json({ users: [] });
+        
+        // Используем кеш, чтобы не дёргать Discord каждый раз
+        const now = Date.now();
+        if (!usersCache.data || (now - usersCache.timestamp) > usersCache.ttl) {
+            await guild.members.fetch();
+            usersCache.data = guild.members.cache.map(m => ({
+                id: m.id,
+                username: m.user.username,
+                avatar: m.user.displayAvatarURL()
+            }));
+            usersCache.timestamp = now;
+        }
+        
+        const members = usersCache.data
+            .filter(m => m.username.toLowerCase().includes(query) || m.id.includes(query))
+            .slice(0, 20);
+        
+        res.json({ users: members });
+    } catch (error) {
+        console.error('Ошибка поиска:', error);
+        res.json({ users: [] });
+    }
+});
+// ============= СТРАНИЦА МОДЕРАЦИИ (для модераторов) =============
+router.get('/moderation', async (req, res) => {
+    if (!req.isAuthenticated()) {
+        return res.redirect('/');
+    }
+    
+    // Проверяем, есть ли право на мут или бан
+    if (!settings.isAdmin(req.user.id) && !hasPermission(req.user.id, 'mute') && !hasPermission(req.user.id, 'ban')) {
+        return res.redirect('/');
+    }
+
+    try {
+        const guildId = settings.guildId;
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        if (!guild) {
+            return res.status(404).send('Сервер не найден');
+        }
+        
+        await guild.members.fetch();
+        const members = guild.members.cache.map(m => ({
+            id: m.id,
+            username: m.user.username,
+            avatar: m.user.displayAvatarURL(),
+            joinedAt: m.joinedAt
+        }));
+        
+        res.render('moderation', { 
+            user: req.user, 
+            members: members,
+            canMute: settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'mute'),
+            canBan: settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'ban')
+        });
+    } catch (error) {
+        console.error('Ошибка загрузки участников:', error);
+        res.status(500).send('Ошибка загрузки участников');
+    }
+});
+// ====== СТРАНИЦА МАГАЗИНА ПЛАТНЫХ РОЛЕЙ (ДЛЯ ВСЕХ ПОЛЬЗОВАТЕЛЕЙ) ======
+router.get('/shop/paid-roles', isAuthenticated, (req, res) => {
+    const userPurchase = paidRoles.getPurchase(req.user.id);
+    let userPlan = userPurchase ? paidRoles.getPlan(userPurchase.planId) : null;
+
+    // Истёкшую роль не показываем как активную.
+    if (userPlan && new Date(userPurchase.expiresAt).getTime() <= Date.now()) {
+        userPlan = null;
+    }
+
+    res.render('shop/paid-roles', {
+        user: req.user,
+        plans: paidRoles.getPlans(),
+        userPurchase: userPlan ? userPurchase : null,
+        userPlan,
+    });
+});
+// ====== ПОКУПКА РОЛИ (ТОЛЬКО ДЛЯ АДМИНОВ) ======
+router.post('/api/shop/buy-role-plan', isSuperAdmin, async (req, res) => {
+    try {
+        const planId = String(req.body.planId || '').trim();
+        const userId = String(req.body.userId || '').trim();
+        const guildId = settings.guildId;
+
+        if (!userId) {
+            return res.json({ success: false, error: 'Укажите ID пользователя' });
+        }
+        if (!planId) {
+            return res.json({ success: false, error: 'Укажите ID плана' });
+        }
+
+        const plan = paidRoles.getPlan(planId);
+        if (!plan) {
+            return res.json({ success: false, error: 'План не найден' });
+        }
+
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        if (!guild) {
+            return res.json({ success: false, error: 'Сервер не найден' });
+        }
+
+        const member = await guild.members.fetch(userId).catch(() => null);
+        if (!member) {
+            return res.json({ success: false, error: 'Пользователь не найден на сервере' });
+        }
+
+        // Проверяем, есть ли уже активная роль
+        const existing = paidRoles.getActivePurchase(userId);
+        if (existing) {
+            const existingPlan = paidRoles.getPlan(existing.planId);
+            return res.json({
+                success: false,
+                error: `У пользователя уже есть активная роль "${existingPlan ? existingPlan.name : existing.planId}" до ${new Date(existing.expiresAt).toLocaleDateString('ru-RU')}`,
+            });
+        }
+
+        // ===== ИЩЕМ СУЩЕСТВУЮЩУЮ РОЛЬ =====
+        let role = guild.roles.cache.find((r) => r.name === `💎 ${plan.name}`);
+
+        // Если роль не найдена — создаём
+        if (!role) {
+            const roleColor = plan.color || '#00ff88';
+            role = await guild.roles.create({
+                name: `💎 ${plan.name}`,
+                color: Number.parseInt(roleColor.replace('#', ''), 16),
+                position: plan.position || 5,
+                permissions: plan.permissions || [],
+                reason: `Создание роли для плана ${plan.name}`,
+            });
+        }
+
+        await member.roles.add(role);
+
+        const expiresAt = new Date();
+        expiresAt.setDate(expiresAt.getDate() + (Number(plan.duration) || 30));
+
+        paidRoles.setPurchase(userId, {
+            planId: plan.id,
+            roleId: role.id,
+            expiresAt: expiresAt.toISOString(),
+            issuedBy: req.user.id,
+            issuedAt: new Date().toISOString(),
+        });
+
+        return res.json({
+            success: true,
+            message: `Роль "${plan.name}" выдана пользователю ${member.user.username} на ${plan.duration} дней!`,
+        });
+    } catch (error) {
+        console.error('Ошибка выдачи роли:', error);
+        return res.json({ success: false, error: 'Ошибка сервера' });
+    }
+});
+// ====== СТРАНИЦА ВЫДАЧИ РОЛИ (ДЛЯ АДМИНОВ) ======
+router.get('/admin/give-role', isSuperAdmin, (req, res) => {
+    res.render('admin/give-role', {
+        user: req.user,
+        plans: paidRoles.getPlans(),
+    });
+});
+// ====== ПОЛУЧИТЬ КОНТАКТЫ АДМИНОВ ======
+router.get('/api/admins', isAuthenticated, (req, res) => {
+    const adminsFile = path.join(__dirname, '..', 'data', 'admins.json');
+    const data = readJson(adminsFile, { admins: [] });
+    res.json({ admins: Array.isArray(data.admins) ? data.admins : [] });
+});
+// ====== СПИСОК ПОКУПОК РОЛЕЙ (ДЛЯ АДМИНОВ) ======
+router.get('/admin/role-purchases', isSuperAdmin, (req, res) => {
+    const plans = paidRoles.getPlans();
+    const purchases = [];
+
+    for (const [userId, purchase] of Object.entries(paidRoles.getData().purchases)) {
+        const plan = plans.find((p) => p.id === purchase.planId);
+        if (!plan) continue;
+
+        const now = new Date();
+        const expiresAt = new Date(purchase.expiresAt);
+        const daysLeft = Math.ceil((expiresAt - now) / (1000 * 60 * 60 * 24));
+
+        purchases.push({
+            userId,
+            roleName: plan.name,
+            roleId: purchase.roleId,
+            expiresAt: purchase.expiresAt,
+            issuedBy: purchase.issuedBy || 'Неизвестно',
+            issuedAt: purchase.issuedAt || null,
+            isActive: expiresAt > now,
+            daysLeft: daysLeft > 0 ? daysLeft : 0,
+            duration: plan.duration,
+        });
+    }
+
+    purchases.sort((a, b) => {
+        if (a.isActive && !b.isActive) return -1;
+        if (!a.isActive && b.isActive) return 1;
+        return 0;
+    });
+
+    res.render('admin/role-purchases', {
+        user: req.user,
+        purchases,
+        totalActive: purchases.filter((p) => p.isActive).length,
+        totalExpired: purchases.filter((p) => !p.isActive).length,
+    });
+});
+// ====== УДАЛЕНИЕ ПОКУПКИ РОЛИ (ДЛЯ АДМИНОВ) ======
+router.post('/api/admin/remove-role-purchase', isSuperAdmin, async (req, res) => {
+    try {
+        const userId = String(req.body.userId || '').trim();
+        const purchase = paidRoles.getPurchase(userId);
+
+        if (!purchase) {
+            return res.status(404).send('Покупка не найдена');
+        }
+
+        // Снимаем роль с пользователя, но саму роль НЕ удаляем.
+        const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+        if (guild) {
+            const member = await guild.members.fetch(userId).catch(() => null);
+            if (member) {
+                const role = guild.roles.cache.get(purchase.roleId);
+                if (role) await member.roles.remove(role).catch(() => {});
+            }
+        }
+
+        paidRoles.removePurchase(userId);
+        res.redirect('/admin/role-purchases');
+    } catch (error) {
+        console.error('Ошибка удаления покупки:', error);
+        res.status(500).send('Ошибка удаления покупки');
+    }
+});
+// ====== СТРАНИЦА КОМАНДЫ ======
+router.get('/team', isAuthenticated, async (req, res) => {
+    const teamFile = path.join(__dirname, '..', 'data', 'team.json');
+    const teamData = readJson(teamFile, { roles: {} });
+    if (!teamData.roles || typeof teamData.roles !== 'object') teamData.roles = {};
+
+    // Получаем данные пользователей из Discord
+    const guildId = settings.guildId;
+    const guild = global.discordClient?.guilds.cache.get(guildId);
+
+    for (const roleData of Object.values(teamData.roles)) {
+        for (const member of roleData.members || []) {
+            if (member.id && guild) {
+                try {
+                    const user = await guild.members.fetch(member.id);
+                    member.avatar = user.user.displayAvatarURL();
+                    member.username = user.user.username;
+                } catch {
+                    member.avatar = 'https://cdn.discordapp.com/embed/avatars/0.png';
+                    member.username = member.id;
+                }
+            }
+        }
+    }
+
+    res.render('team', { 
+        user: req.user, 
+        team: teamData.roles,
+        order: ['staff_admin', 'administrator', 'developer', 'curator', 'moderator', 'designer', 'support']
+    });
+});
+// ====== СТРАНИЦА ВЕРИФИКАЦИИ ======
+router.get('/verify-page', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'verify-site', 'index.html'));
+});
+
+router.get('/verify-site/style.css', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'verify-site', 'style.css'));
+});
+
+router.get('/verify-site/script.js', (req, res) => {
+    res.sendFile(path.join(__dirname, '..', 'verify-site', 'script.js'));
+});
+
+router.get('/api/me', isAuthenticated, (req, res) => {
+    res.json({ user: req.user });
+});
+
+// Не даём спамить лог верификации: одна отправка на пользователя раз в 10 минут.
+const verifyCooldowns = new Map();
+
+/** Скрываем последнюю часть IP — для лога достаточно, а приватность выше. */
+function maskIp(ip) {
+    const value = String(ip || '').replace(/^::ffff:/, '');
+    if (value.includes('.')) {
+        const parts = value.split('.');
+        if (parts.length === 4) return `${parts[0]}.${parts[1]}.${parts[2]}.***`;
+    }
+    if (value.includes(':')) {
+        const parts = value.split(':').filter(Boolean);
+        return `${parts.slice(0, 3).join(':')}::***`;
+    }
+    return 'Неизвестно';
+}
+
+setInterval(() => {
+    const now = Date.now();
+    for (const [key, until] of verifyCooldowns) {
+        if (until <= now) verifyCooldowns.delete(key);
+    }
+}, 60_000).unref();
+
+router.post('/api/verify-agree', isAuthenticated, async (req, res) => {
+    try {
+        const userId = req.user.id;
+        const username = req.user.username;
+
+        const lastSent = verifyCooldowns.get(userId) || 0;
+        if (Date.now() < lastSent) {
+            return res.json({ success: true, message: 'Согласие уже принято.' });
+        }
+        verifyCooldowns.set(userId, Date.now() + 10 * 60 * 1000);
+
+        const ip = maskIp(req.ip || req.socket?.remoteAddress);
+
+        // Московское время
+        const now = new Date();
+        const moscowTime = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/Moscow' }));
+        const formattedDate = moscowTime.toLocaleString('ru-RU', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+        });
+
+        const channel = global.discordClient?.channels.cache.get(settings.verifyLogChannelId);
+
+        if (channel) {
+            const embed = {
+                title: '✅ Новый участник согласился с правилами',
+                color: 0x00ff88,
+                fields: [
+                    { name: '👤 Ник', value: username, inline: true },
+                    { name: '🆔 ID', value: userId, inline: true },
+                    { name: '🌐 IP', value: ip, inline: true },
+                    { name: '📅 Дата', value: formattedDate, inline: true },
+                ],
+                footer: { text: 'Верификация пройдена' },
+            };
+            await channel.send({ embeds: [embed] }).catch((error) => {
+                console.error('Не удалось отправить лог верификации:', error.message);
+            });
+        }
+
+        res.json({ success: true, message: 'Добро пожаловать на сервер!' });
+    } catch (error) {
+        console.error('Ошибка верификации:', error);
+        res.json({ success: false, error: 'Не удалось пройти верификацию' });
+    }
+});
+module.exports = router;

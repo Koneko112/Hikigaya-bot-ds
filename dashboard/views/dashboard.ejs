@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Панель управления</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <a href="/" class="nav-brand"><span class="brand-mark">HIKIGAYA</span><span class="brand-sep">//</span><span class="brand-sub">PANEL</span></a>
+            <div class="nav-menu">
+<a href="/upload-music">🎵 Моя музыка</a>
+    <a href="/dashboard">📊 Панель</a>
+    <a href="/profile">👤 Профиль</a>
+    <a href="/shop">🛒 Магазин</a>
+    <a href="/youtube">📺 YouTube</a>
+<a href="/team">👥 Команда</a>
+<a href="/moderation">🔨 Модерация</a>
+<a href="/shop/paid-roles">💎 Роли</a>
+<a href="/verify-page">🔐 Верификация</a>
+    <% if (canAdmin) { %>
+        <a href="/admin" style="color: #e8e8ef;">⚙️ Админ</a>
+    <% } %>
+    <a href="/logout" style="color: #ff6b6b;">🚪 Выйти</a>
+</div>
+        </div>
+    </nav>
+    <div class="container">
+        <h1>📊 Панель управления</h1>
+        <p style="color: #8b8b96;">Привет, <strong><%= user.username %></strong>!</p>
+
+        <div class="admin-grid">
+            <a href="/profile" class="admin-card">
+                <span class="icon">👤</span>
+                <div class="title">Профиль</div>
+            </a>
+            <a href="/shop" class="admin-card">
+                <span class="icon">🛒</span>
+                <div class="title">Магазин</div>
+            </a>
+            <a href="/youtube" class="admin-card">
+                <span class="icon">📺</span>
+                <div class="title">YouTube</div>
+            </a>
+        </div>
+
+        <% if (canAdmin) { %>
+            <hr>
+            <h2>⚙️ Админ-панель</h2>
+            <div class="admin-grid">
+                <a href="/admin" class="admin-card">
+                    <span class="icon">🛠</span>
+                    <div class="title">Обзор</div>
+                </a>
+                <a href="/admin/users" class="admin-card">
+                    <span class="icon">👥</span>
+                    <div class="title">Пользователи</div>
+                </a>
+                <a href="/admin/youtube" class="admin-card">
+                    <span class="icon">📺</span>
+                    <div class="title">YouTube</div>
+                </a>
+                <a href="/admin/settings" class="admin-card">
+                    <span class="icon">⚙️</span>
+                    <div class="title">Настройки</div>
+                </a>
+            </div>
+        <% } %>
+    </div>
+    <footer class="footer">
+        © <%= new Date().getFullYear() %> HIKIGAYA // SYSTEM
+    </footer>
+</body>
+</html>

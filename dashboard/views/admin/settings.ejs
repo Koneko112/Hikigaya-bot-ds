@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Настройки</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <a href="/" class="nav-brand"><span class="brand-mark">HIKIGAYA</span><span class="brand-sep">//</span><span class="brand-sub">PANEL</span></a>
+           <div class="nav-menu">
+    <a href="/dashboard">📊 Панель</a>
+    <a href="/profile">👤 Профиль</a>
+    <a href="/shop">🛒 Магазин</a>
+    <a href="/youtube">📺 YouTube</a>
+    <a href="/admin" style="color: #e8e8ef; background: rgba(255,255,255,0.07);">⚙️ Админ</a>
+    <a href="/logout" style="color: #ff6b6b;">🚪 Выйти</a>
+</div>
+        </div>
+    </nav>
+    <div class="container">
+        <h1>⚙️ Настройки</h1>
+        <p><a href="/admin" style="color: #8b8b96;">← Назад</a></p>
+
+        <div style="background: #0f0f13; padding: 24px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.10);">
+            <form method="POST" action="/api/config">
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Префикс команд</label>
+                <input type="text" name="prefix" value="<%= config.prefix %>" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
+
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Приветственное сообщение</label>
+                <input type="text" name="welcomeMessage" value="<%= config.welcomeMessage %>" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
+
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Ежедневный бонус</label>
+                <input type="number" name="dailyAmount" value="<%= config.economy.dailyAmount %>" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
+
+                <button type="submit" style="background: linear-gradient(180deg, #ffffff, #c9c9d4); color: #09090b; border: none; padding: 10px 24px; border-radius: 8px; cursor: pointer;">💾 Сохранить</button>
+            </form>
+        </div>
+    </div>
+    <footer class="footer">
+        © <%= new Date().getFullYear() %> HIKIGAYA // SYSTEM
+    </footer>
+</body>
+</html>

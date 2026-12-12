@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Магазин</title>
+    <link rel="stylesheet" href="/styles.css">
+    <style>
+        .roles-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 20px;
+            margin-top: 16px;
+        }
+        .role-card {
+            background: linear-gradient(145deg, #121218, #0f0f13);
+            border-radius: 16px;
+            padding: 24px 16px 20px;
+            text-align: center;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+        }
+        .role-card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 12px 40px rgba(255,255,255,0.18);
+        }
+        .role-card .accent {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 4px;
+        }
+        .role-card .icon-wrap {
+            font-size: 2.8rem;
+            display: inline-block;
+            width: 60px;
+            height: 60px;
+            line-height: 60px;
+            border-radius: 50%;
+            margin-bottom: 8px;
+        }
+        .role-card h4 {
+            font-size: 1.15rem;
+            margin: 8px 0 4px;
+            color: #fff;
+            font-weight: 600;
+        }
+        .role-card .color-row {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+            margin: 4px 0 12px;
+        }
+        .role-card .color-row span {
+            color: #8b8b96;
+            font-size: 0.8rem;
+        }
+        .role-card .color-dot {
+            display: inline-block;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            border: 1px solid rgba(255,255,255,0.10);
+        }
+        .role-card .price {
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: #e8e8ef;
+            margin: 8px 0 16px;
+        }
+        .role-card .price small {
+            font-size: 0.9rem;
+            color: #8b8b96;
+            font-weight: normal;
+        }
+        .role-card .btn-buy {
+            border: none;
+            padding: 10px 24px;
+            border-radius: 30px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            width: 100%;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        .role-card .btn-buy:hover:not(:disabled) {
+            transform: scale(1.03);
+        }
+        .role-card .btn-buy:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .role-card .owned-badge {
+            background: rgba(216,255,233,0.10);
+            color: #d8ffe9;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            margin-bottom: 12px;
+            display: inline-block;
+        }
+        .shop-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 20px;
+            margin-top: 16px;
+        }
+        .shop-item {
+            background: #0f0f13;
+            padding: 20px;
+            border-radius: 16px;
+            border: 1px solid rgba(255,255,255,0.10);
+            text-align: center;
+            transition: 0.3s;
+        }
+        .shop-item:hover {
+            border-color: #e8e8f0;
+            transform: scale(1.02);
+        }
+        .shop-item .emoji {
+            font-size: 2.5rem;
+        }
+        .shop-item h4 {
+            margin: 8px 0 4px;
+        }
+        .shop-item .price {
+            color: #e8e8ef;
+            font-weight: 700;
+        }
+        .btn-success {
+            background: linear-gradient(180deg, #ffffff, #d8ffe9);
+            color: #09090b;
+            border: none;
+            padding: 6px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+        .btn-success:hover:not(:disabled) {
+            background: #ffffff;
+        }
+        .btn-success:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .btn-sm {
+            padding: 4px 12px;
+            font-size: 0.8rem;
+        }
+        .section-title {
+            margin-top: 40px;
+            font-size: 1.6rem;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .section-title small {
+            font-size: 0.8rem;
+            color: #8b8b96;
+            font-weight: normal;
+        }
+        .empty-state {
+            grid-column: 1 / -1;
+            text-align: center;
+            color: #8b8b96;
+            padding: 40px 0;
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <a href="/" class="nav-brand"><span class="brand-mark">HIKIGAYA</span><span class="brand-sep">//</span><span class="brand-sub">PANEL</span></a>
+            <div class="nav-menu">
+                <a href="/dashboard">📊 Панель</a>
+                <a href="/profile">👤 Профиль</a>
+                <a href="/shop">🛒 Магазин</a>
+                <a href="/youtube">📺 YouTube</a>
+                <a href="/referrals">📨 Рефералы</a>
+                <a href="/logout" style="color: #ff6b6b;">🚪 Выйти</a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <h1>🛒 Магазин</h1>
+        <p style="color: #8b8b96; margin-bottom: 20px;">
+            Твой баланс: <strong style="color: #e8e8ef;"><%= balance || 0 %></strong> монет
+        </p>
+
+        <!-- ===== ПРЕДМЕТЫ ===== -->
+        <h2 class="section-title">📦 Предметы <small>Полезные вещи</small></h2>
+        <div class="shop-grid">
+            <% if (items && items.length > 0) { %>
+                <% items.forEach(item => { %>
+                    <div class="shop-item">
+                        <div class="emoji"><%= item.emoji || '🎁' %></div>
+                        <h4><%= item.name %></h4>
+                        <p style="color: #8b8b96; font-size: 0.85rem;"><%= item.description || '' %></p>
+                        <p class="price"><%= item.price %> монет</p>
+                        <form method="POST" action="/api/shop/buy" style="background: none; padding: 0; border: none; margin: 0;">
+                            <input type="hidden" name="itemId" value="<%= item.id %>">
+                            <button type="submit" class="btn-success btn-sm" <%= balance < item.price ? 'disabled' : '' %>>
+                                <%= balance < item.price ? '❌ Не хватает' : '✅ Купить' %>
+                            </button>
+                        </form>
+                    </div>
+                <% }); %>
+            <% } else { %>
+                <p class="empty-state">📭 Предметов пока нет</p>
+            <% } %>
+        </div>
+
+        <!-- ===== РОЛИ ===== -->
+        <h2 class="section-title">🎭 Роли <small>Выбери свою уникальную роль</small></h2>
+        <div class="roles-grid">
+            <% if (roles && roles.length > 0) { %>
+                <% roles.forEach(role => { %>
+                    <div class="role-card" style="border: 2px solid <%= role.color || 'rgba(255,255,255,0.10)' %>;">
+                        <div class="accent" style="background: <%= role.color || '#e8e8f0' %>;"></div>
+                        
+                        <div class="icon-wrap" style="background: <%= role.color || '#e8e8f0' %>20; border: 2px solid <%= role.color || '#e8e8f0' %>40;">
+                            🎭
+                        </div>
+                        
+                        <h4><%= role.name %></h4>
+                        
+                        <div class="color-row">
+                            <span>Цвет:</span>
+                            <span class="color-dot" style="background: <%= role.color || '#b9b9c6' %>;"></span>
+                            <span style="color: <%= role.color || '#b9b9c6' %>; font-weight: 500; font-size: 0.85rem;"><%= role.color || 'Белый' %></span>
+                        </div>
+                        
+                        <div class="price">
+                            <%= role.price %> <small>монет</small>
+                        </div>
+
+                        <% if (userRoles && userRoles.includes(role.id)) { %>
+                            <div class="owned-badge">✅ Уже есть</div>
+                        <% } else { %>
+                            <form method="POST" action="/api/shop/buy-role" style="background: none; padding: 0; border: none; margin: 0;">
+                                <input type="hidden" name="roleId" value="<%= role.id %>">
+                                <button type="submit" class="btn-buy" 
+                                    style="background: <%= balance < role.price ? 'rgba(255,255,255,0.07)' : 'linear-gradient(180deg, #ffffff, #c9c9d4)' %>;
+                                           color: <%= balance < role.price ? '#8b8b96' : '#09090b' %>;"
+                                    <%= balance < role.price ? 'disabled' : '' %>>
+                                    <%= balance < role.price ? '❌ Не хватает' : '✅ Купить роль' %>
+                                </button>
+                            </form>
+                        <% } %>
+                    </div>
+                <% }); %>
+            <% } else { %>
+                <p class="empty-state">📭 Ролей пока нет в магазине</p>
+            <% } %>
+        </div>
+    </div>
+</body>
+</html>

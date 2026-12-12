@@ -1,0 +1,27 @@
+# Зависимости
+node_modules/
+
+# Секреты
+.env
+.env.*
+!.env.example
+.github-token.txt
+*.pem
+*.key
+
+# Пользовательский контент и логи
+uploads/
+logs/
+*.log
+
+# Временные файлы хранилища
+data/*.tmp
+
+# Рантайм-данные (содержат ID пользователей и балансы).
+# Раскомментируй, если хочешь, чтобы они не попадали в git.
+# data/*.json
+
+# ОС
+.DS_Store
+Thumbs.db
+desktop.ini
