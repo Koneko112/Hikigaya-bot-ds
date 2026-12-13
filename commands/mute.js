@@ -1,7 +1,7 @@
 const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const settings = require('../config/settings');
 const ms = require('ms');
-const { logAction } = require('../utils/modlog');
+const { logAction, markHandled } = require('../utils/modlog');
 
 const MAX_TIMEOUT = 28 * 24 * 60 * 60 * 1000; // лимит Discord — 28 дней
 
@@ -35,6 +35,7 @@ module.exports = {
         const reason = args.slice(2).join(' ') || 'Причина не указана';
 
         try {
+            markHandled(`mute:${user.id}`);
             await member.timeout(duration, reason);
         } catch (error) {
             console.error(error);

@@ -7,6 +7,9 @@ const defaultConfig = {
     prefix: '!',
     welcomeMessage: 'Добро пожаловать на сервер, {user}!',
     autoRoleId: null,
+    logChannelId: null,
+    voiceLogChannelId: null,
+    verifyLogChannelId: null,
     economy: {
         dailyAmount: 100,
         workMin: 10,

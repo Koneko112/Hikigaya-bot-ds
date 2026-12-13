@@ -18,7 +18,7 @@ const PLAYER_CATEGORIES = [
 ];
 
 const ADMIN_CATEGORIES = [
-    { title: '🛡 Модерация', names: ['warn', 'unwarn', 'mute', 'ban'] },
+    { title: '🛡 Модерация', names: ['warn', 'unwarn', 'mute', 'ban', 'unban'] },
     { title: '🛠 Управление', names: ['give', 'dell', 'role'] },
     { title: '📡 Отслеживание', names: ['yt-track', 'tg-track'] },
 ];
@@ -50,6 +50,7 @@ const USAGE = {
     unwarn: '!unwarn @user',
     mute: '!mute @user <10m/1h/1d> [причина]',
     ban: '!ban @user [причина]',
+    unban: '!unban <ID|@user> [причина]',
     give: '!give @user <сумма>',
     dell: '!dell @user <сумма>',
     role: '!role @user @роль add|remove',

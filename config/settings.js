@@ -35,6 +35,7 @@ const settings = {
     unverifiedRoleName: process.env.UNVERIFIED_ROLE_NAME || 'Неверифицированный',
     verifyChannelName: process.env.VERIFY_CHANNEL_NAME || '🛡-верификация',
     logChannelId: process.env.LOG_CHANNEL_ID || '',
+    voiceLogChannelId: process.env.VOICE_LOG_CHANNEL_ID || '',
     verifyLogChannelId: process.env.VERIFY_LOG_CHANNEL_ID || '1550566205058973901',
 
     // Веб

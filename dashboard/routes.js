@@ -13,6 +13,7 @@ const { dataPath, uploadPath, toStoredPath, resolveUploadPath } = require('../co
 const { createStore } = require('../utils/jsonStore');
 const cloud = require('../utils/cloudStore');
 const siteSettings = require('../config/siteSettings');
+const { logVerification } = require('../utils/modlog');
 const fs = require('fs');
 const path = require('path');
 
@@ -419,9 +420,25 @@ router.post('/api/config', isSuperAdmin, (req, res) => {
         return res.status(400).send('Некорректная сумма ежедневного бонуса');
     }
 
+    const channelIds = {};
+    for (const key of ['logChannelId', 'voiceLogChannelId', 'verifyLogChannelId']) {
+        const raw = String(req.body[key] || '').trim();
+        if (!raw) {
+            channelIds[key] = null;
+            continue;
+        }
+
+        const match = raw.match(/^<#(\d{17,20})>$/) || raw.match(/^(\d{17,20})$/);
+        if (!match) {
+            return res.status(400).send('ID канала должен состоять из 17–20 цифр');
+        }
+        channelIds[key] = match[1];
+    }
+
     configManager.updateConfig({
         prefix,
         welcomeMessage,
+        ...channelIds,
         economy: { dailyAmount },
     });
 
@@ -1550,24 +1567,18 @@ router.post('/api/verify-agree', isAuthenticated, async (req, res) => {
             second: '2-digit',
         });
 
-        const channel = global.discordClient?.channels.cache.get(settings.verifyLogChannelId);
+        const guild = global.discordClient?.guilds.cache.get(settings.guildId);
 
-        if (channel) {
-            const embed = {
-                title: '✅ Новый участник согласился с правилами',
-                color: 0x00ff88,
-                fields: [
-                    { name: '👤 Ник', value: username, inline: true },
-                    { name: '🆔 ID', value: userId, inline: true },
-                    { name: '🌐 IP', value: ip, inline: true },
-                    { name: '📅 Дата', value: formattedDate, inline: true },
-                ],
-                footer: { text: 'Верификация пройдена' },
-            };
-            await channel.send({ embeds: [embed] }).catch((error) => {
-                console.error('Не удалось отправить лог верификации:', error.message);
-            });
-        }
+        await logVerification(guild, {
+            title: '✅ Участник принял правила (сайт)',
+            fields: [
+                { name: '👤 Ник', value: `${username} (${userId})`, inline: false },
+                { name: '🛂 Провёл', value: 'Сам участник — страница верификации', inline: false },
+                { name: '🌐 IP', value: ip, inline: true },
+                { name: '📅 Дата', value: formattedDate, inline: true },
+                { name: 'Источник', value: 'Сайт /verify-page', inline: true },
+            ],
+        });
 
         res.json({ success: true, message: 'Добро пожаловать на сервер!' });
     } catch (error) {

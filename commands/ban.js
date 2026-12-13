@@ -1,6 +1,6 @@
 const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const settings = require('../config/settings');
-const { logAction } = require('../utils/modlog');
+const { logAction, markHandled } = require('../utils/modlog');
 
 module.exports = {
     name: 'ban',
@@ -24,6 +24,7 @@ module.exports = {
         const reason = args.slice(1).join(' ') || 'Причина не указана';
 
         try {
+            markHandled(`ban:${user.id}`);
             await message.guild.members.ban(user.id, { reason, deleteMessageSeconds: 0 });
         } catch (error) {
             console.error(error);

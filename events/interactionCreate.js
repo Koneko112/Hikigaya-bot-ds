@@ -2,6 +2,7 @@ const { MessageFlags } = require('discord.js');
 const settings = require('../config/settings');
 const slash = require('../utils/slashCommands');
 const music = require('../utils/musicManager');
+const { logVerification } = require('../utils/modlog');
 
 function ephemeralReply(interaction, content) {
     return interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
@@ -113,6 +114,15 @@ module.exports = {
                     messageText = `${member} получил роли подписчика! 📺`;
                 } else if (action === 'kick') {
                     await member.kick('Отказ в верификации').catch(() => {});
+                    await logVerification(interaction.guild, {
+                        title: '⛔ Отказ в верификации',
+                        fields: [
+                            { name: 'Участник', value: `${member} \`${member.user.tag}\` (${member.id})`, inline: false },
+                            { name: 'Кто проверил', value: `${interaction.user} \`${interaction.user.tag}\` (${interaction.user.id})`, inline: false },
+                            { name: 'Действие', value: 'Исключён с сервера', inline: true },
+                            { name: 'Источник', value: 'Кнопка в канале верификации', inline: true },
+                        ],
+                    });
                     return interaction.update({
                         content: `❌ Пользователь ${member.user.tag} был исключён`,
                         components: [],
@@ -135,6 +145,16 @@ module.exports = {
                     components: [],
                     embeds: [],
                 }).catch(() => {});
+
+                await logVerification(interaction.guild, {
+                    title: '✅ Участник верифицирован',
+                    fields: [
+                        { name: 'Участник', value: `${member} \`${member.user.tag}\` (${member.id})`, inline: false },
+                        { name: 'Кто провёл', value: `${interaction.user} \`${interaction.user.tag}\` (${interaction.user.id})`, inline: false },
+                        { name: 'Выдано', value: roleNames.join(', ') || '—', inline: true },
+                        { name: 'Источник', value: 'Кнопка в канале верификации', inline: true },
+                    ],
+                });
 
                 member.send(`✅ Ты получил роль(и): **${roleNames.join(', ')}**! Добро пожаловать! 🎉`)
                     .catch(() => console.log(`Не удалось отправить сообщение ${member.user.tag}`));
