@@ -9,8 +9,10 @@ const referralsManager = require('../config/referralsManager');
 const warningsManager = require('../config/warningsManager');
 const { loadYoutube, saveYoutube } = require('../utils/youtubeRSS');
 const settings = require('../config/settings');
-const { dataPath, uploadPath, toStoredPath } = require('../config/paths');
+const { dataPath, uploadPath, toStoredPath, resolveUploadPath } = require('../config/paths');
 const { createStore } = require('../utils/jsonStore');
+const cloud = require('../utils/cloudStore');
+const siteSettings = require('../config/siteSettings');
 const fs = require('fs');
 const path = require('path');
 
@@ -59,10 +61,12 @@ function writeJson(file, data) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
         fs.renameSync(tmp, file);
+        cloud.schedulePush(file);
     } catch (error) {
         console.error(`Не удалось записать ${path.basename(file)}:`, error.message);
         try {
             fs.writeFileSync(file, JSON.stringify(data, null, 2));
+            cloud.schedulePush(file);
         } catch (fallbackError) {
             console.error('Резервная запись тоже не удалась:', fallbackError.message);
         }
@@ -213,7 +217,17 @@ const upload = multer({
 
 // ============= МАРШРУТЫ =============
 router.get('/', (req, res) => {
-    res.render('index', { user: req.user });
+    const users = economyManager.getAllUsers();
+    const totalBalance = users.reduce((sum, entry) => sum + Number(entry.balance || 0), 0);
+    const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+    res.render('index', {
+        user: req.user,
+        stats: {
+            users: users.length,
+            totalBalance,
+            members: guild ? guild.memberCount : null,
+        },
+    });
 });
 
 function discordAuthConfigured() {
@@ -245,7 +259,25 @@ router.get('/dashboard', isAuthenticated, (req, res) => {
     const users = economyManager.getAllUsers();
     const canAdmin = settings.isAdmin(req.user.id)
         || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(req.user.id, permission));
-    res.render('dashboard', { user: req.user, config, users, canAdmin });
+    const balance = economyManager.getUserBalance(req.user.id) || 0;
+    const userStats = require('../commands/profile').getUserStats(req.user.id);
+    const totalBalance = users.reduce((sum, entry) => sum + Number(entry.balance || 0), 0);
+    const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+
+    res.render('dashboard', {
+        user: req.user,
+        config,
+        users,
+        canAdmin,
+        stats: {
+            balance,
+            messages: userStats.messages || 0,
+            commands: userStats.commands || 0,
+            users: users.length,
+            totalBalance,
+            members: guild ? guild.memberCount : null,
+        },
+    });
 });
 
 router.get('/profile', isAuthenticated, async (req, res) => {
@@ -429,7 +461,7 @@ router.get('/upload-music', isAuthenticated, (req, res) => {
     res.render('upload-music', { user: req.user });
 });
 
-router.post('/api/upload-music', isAuthenticated, upload.single('audio'), (req, res) => {
+router.post('/api/upload-music', isAuthenticated, upload.single('audio'), async (req, res) => {
     if (!req.file) {
         return res.json({ success: false, error: 'Файл не загружен' });
     }
@@ -440,9 +472,23 @@ router.post('/api/upload-music', isAuthenticated, upload.single('audio'), (req, 
         filename: req.file.filename,
         originalName: req.file.originalname,
         size: req.file.size,
-        path: toStoredPath(req.file.path),
         uploadedAt: new Date().toISOString()
     };
+
+    if (cloud.enabled && cloud.isReady()) {
+        const key = `${req.user.id}/${req.file.filename}`;
+        try {
+            await cloud.uploadMusicFile(req.file.path, key);
+            track.cloudPath = key;
+            // Локальную копию убираем: на Render она всё равно эфемерная.
+            try { fs.unlinkSync(req.file.path); } catch {}
+        } catch (error) {
+            console.error('Не удалось загрузить трек в облако:', error.message);
+            track.path = toStoredPath(req.file.path);
+        }
+    } else {
+        track.path = toStoredPath(req.file.path);
+    }
 
     const userTracksFile = dataPath('user-tracks.json');
     const data = readJson(userTracksFile, {});
@@ -458,6 +504,206 @@ router.get('/api/my-tracks', isAuthenticated, (req, res) => {
     const data = readJson(userTracksFile, {});
     const tracks = data[req.user.id] || [];
     res.json({ tracks });
+});
+
+// ============= ФОН САЙТА =============
+const IMAGE_TYPES = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+};
+
+function requireUserApi(req, res, next) {
+    if (req.isAuthenticated()) return next();
+    return res.status(401).json({ success: false, error: 'Войди через Discord' });
+}
+
+function requireSuperAdminApi(req, res, next) {
+    if (!req.isAuthenticated()) {
+        return res.status(401).json({ success: false, error: 'Войди через Discord' });
+    }
+    if (settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'admin')) return next();
+    return res.status(403).json({ success: false, error: 'Недостаточно прав' });
+}
+
+const imageStorage = multer.diskStorage({
+    destination: (req, file, cb) => {
+        const dir = uploadPath('site');
+        fs.mkdirSync(dir, { recursive: true });
+        cb(null, dir);
+    },
+    filename: (req, file, cb) => {
+        const ext = path.extname(file.originalname).toLowerCase();
+        cb(null, `bg-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+    }
+});
+
+const imageUpload = multer({
+    storage: imageStorage,
+    fileFilter: (req, file, cb) => {
+        const allowed = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+        const ext = path.extname(file.originalname).toLowerCase();
+        if (/^image\//.test(file.mimetype) && allowed.includes(ext)) {
+            cb(null, true);
+        } else {
+            cb(new Error('Нужна картинка JPG, PNG, WEBP или GIF'), false);
+        }
+    },
+    limits: { fileSize: 12 * 1024 * 1024 }
+});
+
+/** Отдаём браузеру картинку фона: личную, а если её нет — общую. */
+router.get('/site/background', async (req, res) => {
+    const userId = req.isAuthenticated() ? String(req.user.id) : '';
+    const personal = userId ? siteSettings.getUserBackground(userId) : null;
+    const candidates = [];
+    if (personal) candidates.push({ bg: personal, isPersonal: true });
+    candidates.push({ bg: siteSettings.getGlobalBackground(), isPersonal: false });
+
+    for (const { bg, isPersonal } of candidates) {
+        if (!bg.fileKey && !bg.filePath) continue;
+
+        if (bg.fileKey && cloud.enabled && cloud.isReady()) {
+            try {
+                const buffer = await cloud.downloadSiteAsset(bg.fileKey);
+                const ext = path.extname(bg.fileKey).toLowerCase();
+                res.set('Content-Type', IMAGE_TYPES[ext] || 'application/octet-stream');
+                res.set('Cache-Control', isPersonal ? 'private, max-age=3600' : 'public, max-age=86400');
+                return res.send(buffer);
+            } catch (error) {
+                console.error('Не удалось отдать фон из облака:', error.message);
+            }
+        }
+
+        if (bg.filePath) {
+            const local = resolveUploadPath(bg.filePath);
+            if (local && fs.existsSync(local)) {
+                res.set('Cache-Control', isPersonal ? 'private, max-age=3600' : 'public, max-age=86400');
+                return res.sendFile(local);
+            }
+        }
+    }
+
+    return res.status(404).end();
+});
+
+function overlayFromRequest(req, previous) {
+    const raw = Number(req.body.overlay);
+    if (Number.isFinite(raw)) return Math.min(0.92, Math.max(0, raw / 100));
+    if (previous && Number.isFinite(Number(previous.overlay))) return Number(previous.overlay);
+    return 0.55;
+}
+
+function removePreviousAsset(previous) {
+    if (!previous) return;
+
+    if (previous.fileKey && cloud.enabled && cloud.isReady()) {
+        cloud.deleteSiteAsset(previous.fileKey);
+    }
+
+    if (previous.filePath) {
+        const local = resolveUploadPath(previous.filePath);
+        if (local && fs.existsSync(local)) {
+            try { fs.unlinkSync(local); } catch {}
+        }
+    }
+}
+
+async function saveBackground(req, res, scope) {
+    const isGlobal = scope.kind === 'global';
+    const previous = isGlobal
+        ? siteSettings.getGlobalBackground()
+        : siteSettings.getUserBackground(scope.id);
+    const overlay = overlayFromRequest(req, previous);
+    const url = String(req.body.url || '').trim();
+
+    const apply = (patch) => (
+        isGlobal ? siteSettings.setGlobalBackground(patch) : siteSettings.setUserBackground(scope.id, patch)
+    );
+
+    try {
+        if (req.file) {
+            const key = `_site/${isGlobal ? 'all' : 'u' + scope.id}-${req.file.filename}`;
+            if (cloud.enabled && cloud.isReady()) {
+                await cloud.uploadSiteAsset(req.file.path, key);
+                try { fs.unlinkSync(req.file.path); } catch {}
+                apply({ fileKey: key, filePath: '', url: '', overlay });
+            } else {
+                apply({ filePath: toStoredPath(req.file.path), fileKey: '', url: '', overlay });
+            }
+
+            if (previous && previous.fileKey && previous.fileKey !== key) {
+                removePreviousAsset(previous);
+            }
+            return res.json({ success: true });
+        }
+
+        if (url) {
+            if (!/^https?:\/\//i.test(url)) {
+                return res.status(400).json({ success: false, error: 'Ссылка должна начинаться с http:// или https://' });
+            }
+            apply({ url, fileKey: '', filePath: '', overlay });
+            removePreviousAsset(previous);
+            return res.json({ success: true });
+        }
+
+        // Ни файла, ни ссылки — меняем затемнение у текущего фона.
+        // Личный фон без картинки не создаём, иначе он перекроет общий пустотой.
+        const hasPreviousImage = previous && (previous.fileKey || previous.filePath || previous.url);
+        if (!isGlobal && !hasPreviousImage) {
+            return res.status(400).json({ success: false, error: 'Сначала выбери картинку или укажи ссылку' });
+        }
+
+        apply({ overlay });
+        return res.json({ success: true });
+    } catch (error) {
+        console.error('Не удалось сохранить фон сайта:', error);
+        return res.status(500).json({ success: false, error: 'Не удалось сохранить фон' });
+    }
+}
+
+function handleBackgroundUpload(req, res, scopeFactory) {
+    imageUpload.single('background')(req, res, async (uploadError) => {
+        if (uploadError) {
+            return res.status(400).json({ success: false, error: uploadError.message });
+        }
+        const scope = scopeFactory(req);
+        if (!scope) return res.status(401).json({ success: false, error: 'Войди через Discord' });
+        return saveBackground(req, res, scope);
+    });
+}
+
+function removeBackground(res, scope) {
+    const isGlobal = scope.kind === 'global';
+    const previous = isGlobal
+        ? siteSettings.getGlobalBackground()
+        : siteSettings.getUserBackground(scope.id);
+
+    if (isGlobal) siteSettings.resetGlobalBackground();
+    else siteSettings.resetUserBackground(scope.id);
+
+    removePreviousAsset(previous);
+    return res.json({ success: true });
+}
+
+// Личный фон — доступен любому вошедшему пользователю.
+router.post('/api/site/background', requireUserApi, (req, res) => {
+    handleBackgroundUpload(req, res, () => ({ kind: 'user', id: String(req.user.id) }));
+});
+
+router.post('/api/site/background/remove', requireUserApi, (req, res) => {
+    removeBackground(res, { kind: 'user', id: String(req.user.id) });
+});
+
+// Фон по умолчанию для всего сайта — только админ.
+router.post('/admin/site/background', requireSuperAdminApi, (req, res) => {
+    handleBackgroundUpload(req, res, () => ({ kind: 'global' }));
+});
+
+router.post('/admin/site/background/remove', requireSuperAdminApi, (req, res) => {
+    removeBackground(res, { kind: 'global' });
 });
 
 // ============= ПОЛУЧЕНИЕ РОЛЕЙ С DISCORD =============
@@ -1330,3 +1576,4 @@ router.post('/api/verify-agree', isAuthenticated, async (req, res) => {
     }
 });
 module.exports = router;
+module.exports.hasPermission = hasPermission;

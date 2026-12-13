@@ -9,6 +9,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const cloud = require('./cloudStore');
 
 const registry = new Map();
 
@@ -87,6 +88,7 @@ class JsonStore {
             fs.mkdirSync(path.dirname(this.file), { recursive: true });
             fs.writeFileSync(tmp, JSON.stringify(this.get(), null, 2));
             fs.renameSync(tmp, this.file);
+            cloud.schedulePush(this.file);
         } catch (error) {
             this.pending = true;
             console.error(`[jsonStore] Не удалось сохранить ${this.file}:`, error.message);
@@ -94,6 +96,7 @@ class JsonStore {
             try {
                 fs.writeFileSync(this.file, JSON.stringify(this.get(), null, 2));
                 this.pending = false;
+                cloud.schedulePush(this.file);
             } catch (fallbackError) {
                 console.error(`[jsonStore] Резервная запись тоже не удалась:`, fallbackError.message);
             }

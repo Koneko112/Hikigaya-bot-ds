@@ -1,59 +1,116 @@
 <!DOCTYPE html>
-<html>
+<html lang="ru">
 <head>
-    <title>Главная</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>HIKIGAYA // Панель управления</title>
+    <meta name="description" content="HIKIGAYA — панель управления Discord-сервером: экономика, магазин, музыка, рефералы и модерация.">
     <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-    <nav class="navbar">
-        <div class="nav-container">
-            <a href="/" class="nav-brand"><span class="brand-mark">HIKIGAYA</span><span class="brand-sep">//</span><span class="brand-sub">PANEL</span></a>
-            <div class="nav-menu">
+    <%- include('partials/nav') %>
+
+    <main class="container">
+        <section class="hero">
+            <div class="hero-eyebrow">Discord Control System</div>
+            <h1>Твой сервер.<br>Один пульт.</h1>
+            <p>
+                Экономика, магазин, музыка и модерация — в одном монохромном интерфейсе.
+                Войди через Discord и управляй всем, что происходит на сервере.
+            </p>
+            <div class="hero-actions">
                 <% if (user) { %>
-                    <a href="/dashboard">📊 Панель</a>
-                    <a href="/profile">👤 Профиль</a>
-                    <a href="/shop">🛒 Магазин</a>
-                    <a href="/youtube">📺 YouTube</a>
-                    <a href="/logout" style="color: #ff6b6b;">🚪 Выйти</a>
+                    <a href="/dashboard" class="btn-primary">Открыть панель</a>
+                    <a href="/profile" class="btn-ghost">Мой профиль</a>
                 <% } else { %>
-                    <a href="/auth/discord" style="background: linear-gradient(180deg, #ffffff, #c9c9d4); color: #09090b; border-radius: 30px; padding: 6px 20px;">🔑 Войти</a>
+                    <a href="/auth/discord" class="btn-primary">Войти через Discord</a>
+                    <a href="/team" class="btn-ghost">Состав команды</a>
                 <% } %>
             </div>
-        </div>
-    </nav>
-    <div class="container">
-        <div class="hero">
-            <h1>Добро пожаловать!</h1>
-            <p>Управляй сервером и зарабатывай монеты</p>
-            <% if (!user) { %>
-                <a href="/auth/discord" class="btn-primary">🔑 Войти через Discord</a>
-            <% } else { %>
-                <a href="/dashboard" class="btn-primary">🚀 Перейти в панель</a>
-            <% } %>
-        </div>
-        <div class="grid-4">
-            <div class="feature-card">
-                <span class="icon">💰</span>
-                <h4>Экономика</h4>
-                <p>Зарабатывай монеты за активность</p>
+            <p class="hero-note">node // <b>online</b> · sync // <b>cloud</b> · style // <b>monochrome</b></p>
+        </section>
+
+        <section class="landing-band" aria-label="Ключевые показатели">
+            <div class="landing-band-item">
+                <span>Участники сервера</span>
+                <strong><%= stats && stats.members != null ? Number(stats.members).toLocaleString('ru-RU') : '—' %></strong>
             </div>
-            <div class="feature-card">
+            <div class="landing-band-item">
+                <span>Пользователи панели</span>
+                <strong><%= stats && stats.users != null ? Number(stats.users).toLocaleString('ru-RU') : '—' %></strong>
+            </div>
+            <div class="landing-band-item">
+                <span>Монет в экономике</span>
+                <strong><%= stats && stats.totalBalance != null ? Number(stats.totalBalance).toLocaleString('ru-RU') : '—' %></strong>
+            </div>
+            <div class="landing-band-item">
+                <span>Музыка</span>
+                <strong>свои треки</strong>
+            </div>
+        </section>
+
+        <div class="section-head">
+            <h2>Возможности</h2>
+            <p>Всё, что нужно серверу — без лишнего шума.</p>
+        </div>
+
+        <section class="grid-4">
+            <a href="/dashboard" class="feature-card">
+                <span class="icon">📊</span>
+                <h4>Экономика</h4>
+                <p>Баланс, активность и награды за сообщения — прозрачно и автоматически.</p>
+            </a>
+            <a href="/shop" class="feature-card">
                 <span class="icon">🛒</span>
                 <h4>Магазин</h4>
-                <p>Покупай роли и предметы</p>
-            </div>
-            <div class="feature-card">
+                <p>Роли, предметы и платные подписки в одном каталоге.</p>
+            </a>
+            <a href="/upload-music" class="feature-card">
+                <span class="icon">🎵</span>
+                <h4>Музыка</h4>
+                <p>Загружай свои треки и слушай их вместе с сервером в голосовом канале.</p>
+            </a>
+            <a href="/referrals" class="feature-card">
                 <span class="icon">📨</span>
                 <h4>Рефералы</h4>
-                <p>Приглашай друзей и получай награды</p>
-            </div>
-            <div class="feature-card">
+                <p>Приглашай друзей по личной ссылке и получай бонусы.</p>
+            </a>
+            <a href="/youtube" class="feature-card">
                 <span class="icon">📺</span>
                 <h4>YouTube</h4>
-                <p>Отслеживай новые видео с каналов</p>
-            </div>
+                <p>Следи за новыми видео каналов прямо из панели.</p>
+            </a>
+            <a href="/moderation" class="feature-card">
+                <span class="icon">🛡️</span>
+                <h4>Модерация</h4>
+                <p>Муты, баны и предупреждения с понятной историей действий.</p>
+            </a>
+        </section>
+
+        <div class="section-head">
+            <h2>Как это работает</h2>
+            <p>Три шага — и сервер под контролем.</p>
         </div>
-    </div>
+
+        <section class="grid-4">
+            <div class="feature-card">
+                <span class="icon">01</span>
+                <h4>Войди</h4>
+                <p>Авторизация через Discord. Без паролей и лишних форм.</p>
+            </div>
+            <div class="feature-card">
+                <span class="icon">02</span>
+                <h4>Настрой</h4>
+                <p>Экономика, магазин, музыка и модерация — в одном месте.</p>
+            </div>
+            <div class="feature-card">
+                <span class="icon">03</span>
+                <h4>Управляй</h4>
+                <p>Изменения сразу применяются в боте и на сервере.</p>
+            </div>
+        </section>
+    </main>
+
     <footer class="footer">
         © <%= new Date().getFullYear() %> HIKIGAYA // SYSTEM
     </footer>

@@ -19,6 +19,7 @@ const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('
 const { createReadStream, existsSync, statSync } = require('fs');
 const { COLORS, BRAND, progressBar, formatDuration } = require('./embeds');
 const { resolveUploadPath } = require('../config/paths');
+const cloud = require('./cloudStore');
 
 const queues = new Map();
 const IDLE_LEAVE_MS = 2 * 60 * 1000;
@@ -164,6 +165,11 @@ async function playNext(guildId) {
             if (!existsSync(track.source)) throw new Error(`Файл не найден: ${track.source}`);
             if (statSync(track.source).size === 0) throw new Error('Файл пустой');
             input = createReadStream(track.source);
+        }
+
+        if (track.type === 'cloud') {
+            if (!track.cloudPath) throw new Error('Нет пути к облачному треку');
+            input = createReadStream(await cloud.resolveMusicSource(track.cloudPath));
         }
 
         const resource = createAudioResource(input, {
@@ -319,6 +325,16 @@ function controlsRow() {
 }
 
 function fileTrack(track, requestedBy) {
+    if (track.cloudPath) {
+        return {
+            source: null,
+            cloudPath: track.cloudPath,
+            title: cleanTitle(track.originalName || track.filename || 'Трек'),
+            duration: 0,
+            type: 'cloud',
+            requestedBy,
+        };
+    }
     return {
         source: resolveUploadPath(track.path, track.userId),
         title: cleanTitle(track.originalName || track.filename || 'Трек'),

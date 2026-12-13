@@ -1,72 +1,146 @@
 <!DOCTYPE html>
-<html>
+<html lang="ru">
 <head>
-    <title>Панель управления</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Панель управления // HIKIGAYA</title>
     <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-    <nav class="navbar">
-        <div class="nav-container">
-            <a href="/" class="nav-brand"><span class="brand-mark">HIKIGAYA</span><span class="brand-sep">//</span><span class="brand-sub">PANEL</span></a>
-            <div class="nav-menu">
-<a href="/upload-music">🎵 Моя музыка</a>
-    <a href="/dashboard">📊 Панель</a>
-    <a href="/profile">👤 Профиль</a>
-    <a href="/shop">🛒 Магазин</a>
-    <a href="/youtube">📺 YouTube</a>
-<a href="/team">👥 Команда</a>
-<a href="/moderation">🔨 Модерация</a>
-<a href="/shop/paid-roles">💎 Роли</a>
-<a href="/verify-page">🔐 Верификация</a>
-    <% if (canAdmin) { %>
-        <a href="/admin" style="color: #e8e8ef;">⚙️ Админ</a>
-    <% } %>
-    <a href="/logout" style="color: #ff6b6b;">🚪 Выйти</a>
-</div>
-        </div>
-    </nav>
-    <div class="container">
-        <h1>📊 Панель управления</h1>
-        <p style="color: #8b8b96;">Привет, <strong><%= user.username %></strong>!</p>
+    <%- include('partials/nav') %>
 
-        <div class="admin-grid">
+    <main class="container">
+        <section class="dash-hero">
+            <div>
+                <h1>Панель управления</h1>
+                <p>С возвращением, <strong><%= user.username %></strong>. Всё на месте.</p>
+                <div class="dash-actions" style="margin-top: 18px;">
+                    <a href="/profile" class="btn-primary">Мой профиль</a>
+                    <a href="/upload-music" class="btn-ghost">Загрузить трек</a>
+                    <button type="button" class="btn-ghost" onclick="document.getElementById('hk-bg-fab') && document.getElementById('hk-bg-fab').click()">Сменить фон</button>
+                </div>
+            </div>
+            <img class="dash-avatar" src="<%= user.avatar ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128` : 'https://cdn.discordapp.com/embed/avatars/0.png' %>" alt="">
+        </section>
+
+        <section class="stats-grid" aria-label="Статистика">
+            <div class="stat-card">
+                <div class="number"><%= Number(stats.balance || 0).toLocaleString('ru-RU') %></div>
+                <div class="label">Мой баланс</div>
+            </div>
+            <div class="stat-card">
+                <div class="number"><%= Number(stats.messages || 0).toLocaleString('ru-RU') %></div>
+                <div class="label">Сообщений</div>
+            </div>
+            <div class="stat-card">
+                <div class="number"><%= stats.members != null ? Number(stats.members).toLocaleString('ru-RU') : '—' %></div>
+                <div class="label">Участников</div>
+            </div>
+            <div class="stat-card">
+                <div class="number"><%= Number(stats.totalBalance || 0).toLocaleString('ru-RU') %></div>
+                <div class="label">Монет на сервере</div>
+            </div>
+        </section>
+
+        <div class="section-head">
+            <h2>Быстрый доступ</h2>
+            <p>Основные разделы панели.</p>
+        </div>
+
+        <section class="admin-grid">
             <a href="/profile" class="admin-card">
                 <span class="icon">👤</span>
                 <div class="title">Профиль</div>
+                <div class="desc">Баланс, статистика и инвентарь.</div>
+            </a>
+            <a href="/upload-music" class="admin-card">
+                <span class="icon">🎵</span>
+                <div class="title">Музыка</div>
+                <div class="desc">Свои треки для голосовых каналов.</div>
             </a>
             <a href="/shop" class="admin-card">
                 <span class="icon">🛒</span>
                 <div class="title">Магазин</div>
+                <div class="desc">Роли, предметы и покупки.</div>
+            </a>
+            <a href="/shop/paid-roles" class="admin-card">
+                <span class="icon">💎</span>
+                <div class="title">Платные роли</div>
+                <div class="desc">Подписки и особые возможности.</div>
+            </a>
+            <a href="/referrals" class="admin-card">
+                <span class="icon">📨</span>
+                <div class="title">Рефералы</div>
+                <div class="desc">Личная ссылка и бонусы за друзей.</div>
             </a>
             <a href="/youtube" class="admin-card">
                 <span class="icon">📺</span>
                 <div class="title">YouTube</div>
+                <div class="desc">Новые видео каналов сервера.</div>
             </a>
-        </div>
+            <a href="/team" class="admin-card">
+                <span class="icon">👥</span>
+                <div class="title">Команда</div>
+                <div class="desc">Кто стоит за сервером.</div>
+            </a>
+            <a href="/moderation" class="admin-card">
+                <span class="icon">🛡️</span>
+                <div class="title">Модерация</div>
+                <div class="desc">Муты, баны и предупреждения.</div>
+            </a>
+        </section>
 
         <% if (canAdmin) { %>
-            <hr>
-            <h2>⚙️ Админ-панель</h2>
-            <div class="admin-grid">
+            <div class="section-head">
+                <h2>Админ-панель</h2>
+                <p>Управление сервером и её содержимым.</p>
+            </div>
+
+            <section class="admin-grid">
                 <a href="/admin" class="admin-card">
                     <span class="icon">🛠</span>
                     <div class="title">Обзор</div>
+                    <div class="desc">Сводка по пользователям и экономике.</div>
                 </a>
                 <a href="/admin/users" class="admin-card">
                     <span class="icon">👥</span>
                     <div class="title">Пользователи</div>
+                    <div class="desc">Балансы, выдачи и поиск участников.</div>
                 </a>
-                <a href="/admin/youtube" class="admin-card">
-                    <span class="icon">📺</span>
-                    <div class="title">YouTube</div>
+                <a href="/admin/roles" class="admin-card">
+                    <span class="icon">🎭</span>
+                    <div class="title">Роли сайта</div>
+                    <div class="desc">Права доступа к разделам панели.</div>
                 </a>
                 <a href="/admin/settings" class="admin-card">
                     <span class="icon">⚙️</span>
                     <div class="title">Настройки</div>
+                    <div class="desc">Экономика, каналы и параметры бота.</div>
                 </a>
-            </div>
+                <a href="/admin/logs" class="admin-card">
+                    <span class="icon">📜</span>
+                    <div class="title">Логи</div>
+                    <div class="desc">История действий модерации.</div>
+                </a>
+                <a href="/admin/moderation" class="admin-card">
+                    <span class="icon">🔨</span>
+                    <div class="title">Модерация</div>
+                    <div class="desc">Быстрые действия с участниками.</div>
+                </a>
+                <a href="/admin/youtube" class="admin-card">
+                    <span class="icon">📺</span>
+                    <div class="title">YouTube-каналы</div>
+                    <div class="desc">Список отслеживаемых каналов.</div>
+                </a>
+                <a href="/admin/role-purchases" class="admin-card">
+                    <span class="icon">💳</span>
+                    <div class="title">Покупки ролей</div>
+                    <div class="desc">Активные подписки пользователей.</div>
+                </a>
+            </section>
         <% } %>
-    </div>
+    </main>
+
     <footer class="footer">
         © <%= new Date().getFullYear() %> HIKIGAYA // SYSTEM
     </footer>

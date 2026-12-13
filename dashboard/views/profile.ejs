@@ -125,25 +125,7 @@
 </head>
 <body>
 
-    <nav class="navbar">
-        <div class="nav-container">
-            <a href="/" class="nav-brand"><span class="brand-mark">HIKIGAYA</span><span class="brand-sep">//</span><span class="brand-sub">PANEL</span></a>
-            <div class="nav-menu">
-<a href="/upload-music">🎵 Моя музыка</a>
-    <a href="/dashboard">📊 Панель</a>
-    <a href="/profile">👤 Профиль</a>
-    <a href="/shop">🛒 Магазин</a>
-    <a href="/youtube">📺 YouTube</a>
-<a href="/team">👥 Команда</a>
-<a href="/moderation">🔨 Модерация</a>
-<a href="/shop/paid-roles">💎 Роли</a>
-    <% if (user && user.id === '629216255873908736') { %>
-        <a href="/admin" style="color: #e8e8ef;">⚙️ Админ</a>
-    <% } %>
-    <a href="/logout" style="color: #ff6b6b;">🚪 Выйти</a>
-</div>
-        </div>
-    </nav>
+    <%- include('partials/nav') %>
 
     <div class="container">
         <div class="profile-wrapper">
@@ -226,7 +208,17 @@
                 <!-- Вкладка: Настройки -->
 <div id="tab-settings" class="tab-content" style="display: none;">
     <h2>⚙️ Настройки</h2>
-    
+
+    <div style="background: #121218; padding: 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.10); margin-bottom: 20px;">
+        <h4>🎨 Оформление</h4>
+        <p style="color: #8b8b96; margin: 6px 0 12px; font-size: 0.9rem;">
+            Поставь свою картинку на фон панели. Она видна только тебе и сохраняется в облаке.
+        </p>
+        <button type="button" class="btn-ghost" onclick="document.getElementById('hk-bg-fab') && document.getElementById('hk-bg-fab').click()">
+            Настроить фон
+        </button>
+    </div>
+
     <% if (user && user.id === '629216255873908736') { %>
         <p style="color: #8b8b96; margin-bottom: 16px;">Управление пользователями (только для разработчика)</p>
         
