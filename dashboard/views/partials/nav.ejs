@@ -29,6 +29,7 @@
             <% if (navUserSafe) { %>
                 <a href="/dashboard" class="<%= isActive('/dashboard') ? 'is-active' : '' %>">Панель</a>
                 <a href="/profile" class="<%= isActive('/profile') ? 'is-active' : '' %>">Профиль</a>
+                <a href="/members" class="<%= isActive('/members') ? 'is-active' : '' %>">Люди</a>
                 <a href="/upload-music" class="<%= isActive('/upload-music') ? 'is-active' : '' %>">Музыка</a>
                 <a href="/shop" class="<%= isActive('/shop') && !isActive('/shop/paid-roles') ? 'is-active' : '' %>">Магазин</a>
                 <a href="/shop/paid-roles" class="<%= isActive('/shop/paid-roles') ? 'is-active' : '' %>">Роли</a>

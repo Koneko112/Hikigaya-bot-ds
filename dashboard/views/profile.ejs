@@ -23,6 +23,15 @@
     var totalSpentSafe = typeof totalSpent !== 'undefined' ? totalSpent : 0;
     var inventorySafe = typeof inventory !== 'undefined' && Array.isArray(inventory) ? inventory : [];
     var canAdminSafe = typeof canAdmin !== 'undefined' ? canAdmin : false;
+    var isSelfSafe = typeof isSelf !== 'undefined' ? Boolean(isSelf) : true;
+    var canManageProfileSafe = typeof canManageProfile !== 'undefined' ? Boolean(canManageProfile) : isSelfSafe;
+    var canEditProfileSafe = isSelfSafe || canManageProfileSafe;
+    var formActionSafe = typeof formAction !== 'undefined' && formAction ? formAction : '/api/site/profile';
+    var backHrefSafe = typeof backHref !== 'undefined' && backHref ? backHref : '/dashboard';
+    var backLabelSafe = typeof backLabel !== 'undefined' ? backLabel : '← Панель управления';
+    var targetIdSafe = typeof profileTargetId !== 'undefined' && profileTargetId ? String(profileTargetId) : String(user.id);
+    var siteRolesAvailableSafe = typeof siteRolesAvailable !== 'undefined' && Array.isArray(siteRolesAvailable) ? siteRolesAvailable : [];
+    var assignedSiteRoleIdsSafe = typeof assignedSiteRoleIds !== 'undefined' && Array.isArray(assignedSiteRoleIds) ? assignedSiteRoleIds : [];
 
     var fmtDate = function (value) {
         if (!value) return '—';
@@ -59,10 +68,22 @@
     var iconSrc = (typeof profileIcon !== 'undefined' && profileIcon) ? profileIcon : accountAvatar;
     var bannerSrc = (typeof profileBanner !== 'undefined' && profileBanner) ? profileBanner : '';
     var accent = (profileSafe.accent || '').trim();
-    var accentStyle = accent ? ('--profile-accent:' + accent + ';') : '';
+    var accentVars = '';
+    if (/^#[0-9a-f]{6}$/i.test(accent)) {
+        var accentR = parseInt(accent.slice(1, 3), 16);
+        var accentG = parseInt(accent.slice(3, 5), 16);
+        var accentB = parseInt(accent.slice(5, 7), 16);
+        accentVars = '--hk-accent:' + accent + ';'
+            + '--hk-accent-soft:rgba(' + accentR + ',' + accentG + ',' + accentB + ',0.16);'
+            + '--hk-accent-line:rgba(' + accentR + ',' + accentG + ',' + accentB + ',0.42);'
+            + '--hk-accent-glow:rgba(' + accentR + ',' + accentG + ',' + accentB + ',0.24);';
+    }
     var statusText = overviewSafe.status || 'Участник';
     var displayTitle = profileSafe.title || statusText;
-    var displayTagline = profileSafe.tagline || 'Пока без подписи. Добавь пару слов о себе в настройках профиля.';
+    var displayTagline = profileSafe.tagline
+        || (isSelfSafe
+            ? 'Пока без подписи. Добавь пару слов о себе в настройках профиля.'
+            : 'Без подписи.');
     var level = Math.floor((messagesSafe || 0) / 100);
     var progress = (messagesSafe || 0) % 100;
     var lastVisitValue = previousVisit || profileSafe.lastSeenAt;
@@ -80,10 +101,20 @@
 
 <%- include('partials/nav') %>
 
-<main class="container profile-page">
-    <a class="back-link" href="/dashboard">← Панель управления</a>
+<main class="container profile-page"<% if (accentVars) { %> style="<%= accentVars %>"<% } %>>
+    <a class="back-link" href="<%= backHrefSafe %>"><%= backLabelSafe %></a>
 
-    <section class="profile-hero<%= bannerSrc ? '' : ' is-default' %>" style="<%= accentStyle %>">
+    <% if (!isSelfSafe) { %>
+        <div class="profile-view-note">
+            <span class="note-mark">👁</span>
+            <div>
+                <b>Чужой профиль.</b>
+                Ты смотришь карточку участника<%= canManageProfileSafe ? ', можешь изменить оформление и роли сайта ниже.' : '.' %>
+            </div>
+        </div>
+    <% } %>
+
+    <section class="profile-hero<%= bannerSrc ? '' : ' is-default' %>">
         <div class="profile-hero-bg">
             <% if (bannerSrc) { %>
                 <img src="<%= bannerSrc %>" alt="">
@@ -109,6 +140,9 @@
                     <% if (!memberVerified) { %>
                         <span class="badge">не на сервере</span>
                     <% } %>
+                    <% if (!isSelfSafe) { %>
+                        <span class="badge">профиль участника</span>
+                    <% } %>
                 </div>
 
                 <h1><%= user.username %></h1>
@@ -122,8 +156,12 @@
             </div>
 
             <div class="profile-hero-actions">
-                <button type="button" class="btn-primary" data-open-tab="settings">Настроить</button>
-                <button type="button" class="btn-ghost" onclick="document.getElementById('hk-bg-fab') && document.getElementById('hk-bg-fab').click()">Фон</button>
+                <% if (canEditProfileSafe) { %>
+                    <button type="button" class="btn-primary" data-open-tab="settings"><%= isSelfSafe ? 'Настроить' : 'Редактировать' %></button>
+                <% } %>
+                <% if (isSelfSafe) { %>
+                    <button type="button" class="btn-ghost" onclick="document.getElementById('hk-bg-fab') && document.getElementById('hk-bg-fab').click()">Фон</button>
+                <% } %>
             </div>
         </div>
     </section>
@@ -164,7 +202,9 @@
                 <button type="button" class="is-active" data-tab="overview">📋 Обзор</button>
                 <button type="button" data-tab="roles">🏷 Роли</button>
                 <button type="button" data-tab="inventory">🎒 Инвентарь</button>
-                <button type="button" data-tab="settings">⚙️ Настройки</button>
+                <% if (canEditProfileSafe) { %>
+                    <button type="button" data-tab="settings">⚙️ Настройки</button>
+                <% } %>
             </div>
 
             <div class="profile-quick">
@@ -348,31 +388,48 @@
             </section>
 
             <!-- НАСТРОЙКИ -->
+            <% if (canEditProfileSafe) { %>
             <section id="tab-settings" class="tab-content card">
                 <div class="profile-section-head">
                     <div>
-                        <h2>Настройки профиля</h2>
-                        <p>Иконка, баннер, подпись и акцент — только для тебя.</p>
+                        <h2><%= isSelfSafe ? 'Настройки профиля' : 'Редактирование профиля' %></h2>
+                        <p><%= isSelfSafe
+                            ? 'Иконка, баннер, подпись и акцент — только для тебя.'
+                            : 'Ты меняешь чужую карточку как администратор. Изменения сразу видны на сайте.' %></p>
                     </div>
-                    <span class="profile-section-code">PERSONAL // STYLE</span>
+                    <span class="profile-section-code"><%= isSelfSafe ? 'PERSONAL // STYLE' : 'ADMIN // PROFILE' %></span>
                 </div>
 
-                <div class="pf-bg-card">
-                    <div>
-                        <h3>Фон сайта</h3>
-                        <p>Своя картинка на всех страницах панели. Хранится в облаке.</p>
+                <% if (!isSelfSafe) { %>
+                    <div class="profile-admin-note">
+                        <span class="note-mark">🛡</span>
+                        <div>
+                            <b>Режим администратора.</b>
+                            Пользователь: <a href="/members/<%= targetIdSafe %>"><%= user.username %></a>
+                            (<code><%= targetIdSafe %></code>).
+                            Его собственные настройки не затрагиваются, пока ты не сохранишь форму.
+                        </div>
                     </div>
-                    <button type="button" class="btn-ghost" onclick="document.getElementById('hk-bg-fab') && document.getElementById('hk-bg-fab').click()">
-                        Настроить фон
-                    </button>
-                </div>
+                <% } %>
 
-                <form id="profileForm" class="profile-form" enctype="multipart/form-data">
+                <% if (isSelfSafe) { %>
+                    <div class="pf-bg-card">
+                        <div>
+                            <h3>Фон сайта</h3>
+                            <p>Своя картинка на всех страницах панели. Хранится в облаке.</p>
+                        </div>
+                        <button type="button" class="btn-ghost" onclick="document.getElementById('hk-bg-fab') && document.getElementById('hk-bg-fab').click()">
+                            Настроить фон
+                        </button>
+                    </div>
+                <% } %>
+
+                <form id="profileForm" class="profile-form" enctype="multipart/form-data" action="<%= formActionSafe %>">
                     <input type="hidden" name="accent" id="accentInput" value="<%= profileSafe.accent || '' %>">
 
                     <div class="pf-grid">
                         <label class="pf-field">
-                            <span>Своя иконка</span>
+                            <span><%= isSelfSafe ? 'Своя иконка' : 'Иконка пользователя' %></span>
                             <input type="file" name="icon" accept="image/*">
                             <small>Квадратная картинка. Если не задать — будет аватар Discord.</small>
                         </label>
@@ -384,7 +441,7 @@
                     </div>
                     <label class="pf-check">
                         <input type="checkbox" name="removeIcon" value="1">
-                        Убрать свою иконку и вернуть аватар Discord
+                        Убрать иконку и вернуть аватар Discord
                     </label>
 
                     <div class="pf-grid">
@@ -434,10 +491,44 @@
                     </label>
 
                     <div class="pf-actions">
-                        <button type="submit" class="btn-primary">Сохранить профиль</button>
+                        <button type="submit" class="btn-primary"><%= isSelfSafe ? 'Сохранить профиль' : 'Сохранить изменения' %></button>
                         <span id="profileStatus" class="pf-status" aria-live="polite"></span>
                     </div>
                 </form>
+
+                <% if (!isSelfSafe && canManageProfileSafe) { %>
+                    <div class="profile-admin-panel">
+                        <div class="profile-section-head">
+                            <div>
+                                <h3>Роли сайта</h3>
+                                <p>Доступ к разделам панели для этого пользователя.</p>
+                            </div>
+                            <span class="profile-section-code">ACCESS // SITE ROLES</span>
+                        </div>
+
+                        <% if (siteRolesAvailableSafe.length) { %>
+                            <div class="role-check-grid" id="siteRolesPanel">
+                                <% siteRolesAvailableSafe.forEach(function (role) { %>
+                                    <label class="role-check">
+                                        <input type="checkbox" name="siteRole" value="<%= role.id %>" <%= assignedSiteRoleIdsSafe.map(String).indexOf(String(role.id)) !== -1 ? 'checked' : '' %>>
+                                        <span>
+                                            <b><%= role.name %></b>
+                                            <em><%= (Array.isArray(role.permissions) ? role.permissions : []).join(' · ') || 'без прав' %></em>
+                                        </span>
+                                    </label>
+                                <% }); %>
+                            </div>
+                            <div class="pf-actions">
+                                <button type="button" class="btn-primary" id="siteRolesSave">Сохранить роли</button>
+                                <span class="pf-status" id="siteRolesStatus" aria-live="polite"></span>
+                            </div>
+                        <% } else { %>
+                            <p class="profile-empty">
+                                Роли сайта ещё не созданы. <a href="/admin/roles">Создать роли</a>.
+                            </p>
+                        <% } %>
+                    </div>
+                <% } %>
 
                 <% if (canAdminSafe) { %>
                     <div class="pf-admin">
@@ -445,12 +536,14 @@
                         <p>Быстрые ссылки для тех, у кого есть права.</p>
                         <div class="pf-admin-links">
                             <a href="/admin" class="btn-ghost">Админ-панель</a>
+                            <a href="/members" class="btn-ghost">Все люди</a>
                             <a href="/moderation" class="btn-ghost">Модерация</a>
                             <a href="/warnings" class="btn-ghost">Предупреждения</a>
                         </div>
                     </div>
                 <% } %>
             </section>
+            <% } %>
         </div>
     </div>
 </main>
@@ -483,7 +576,9 @@
         });
     });
 
-    if (window.location.hash === '#settings') openTab('settings');
+    if (window.location.hash === '#settings' && document.getElementById('tab-settings')) {
+        openTab('settings');
+    }
 
     var accentInput = document.getElementById('accentInput');
     var customColor = document.getElementById('accentCustom');
@@ -517,7 +612,8 @@
             event.preventDefault();
             if (status) status.textContent = 'Сохраняю...';
 
-            fetch('/api/site/profile', { method: 'POST', body: new FormData(form) })
+            var endpoint = form.getAttribute('action') || '/api/site/profile';
+            fetch(endpoint, { method: 'POST', body: new FormData(form) })
                 .then(function (response) {
                     return response.json().then(function (data) {
                         return { ok: response.ok, data: data };
@@ -532,6 +628,43 @@
                 })
                 .catch(function (error) {
                     if (status) status.textContent = '❌ ' + error.message;
+                });
+        });
+    }
+
+    var rolesPanel = document.getElementById('siteRolesPanel');
+    var rolesSave = document.getElementById('siteRolesSave');
+    var rolesStatus = document.getElementById('siteRolesStatus');
+
+    if (rolesPanel && rolesSave) {
+        rolesSave.addEventListener('click', function () {
+            var roleIds = Array.prototype.slice
+                .call(rolesPanel.querySelectorAll('input[name="siteRole"]:checked'))
+                .map(function (input) { return input.value; });
+
+            rolesSave.disabled = true;
+            if (rolesStatus) rolesStatus.textContent = 'Сохраняю роли...';
+
+            fetch('/api/admin/users/<%= targetIdSafe %>/site-roles', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ roleIds: roleIds })
+            })
+                .then(function (response) {
+                    return response.json().then(function (data) {
+                        return { ok: response.ok, data: data };
+                    });
+                })
+                .then(function (result) {
+                    if (!result.ok || !result.data.success) {
+                        throw new Error(result.data.error || 'Не удалось сохранить роли');
+                    }
+                    if (rolesStatus) rolesStatus.textContent = 'Готово: ' + (result.data.status || 'сохранено');
+                    setTimeout(function () { window.location.reload(); }, 700);
+                })
+                .catch(function (error) {
+                    rolesSave.disabled = false;
+                    if (rolesStatus) rolesStatus.textContent = '❌ ' + error.message;
                 });
         });
     }

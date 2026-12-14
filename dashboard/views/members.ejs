@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Люди // HIKIGAYA</title>
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<%
+    var membersSafe = Array.isArray(members) ? members : [];
+    var statsSafe = typeof stats !== 'undefined' && stats ? stats : {};
+    var canManageSafe = typeof canManage !== 'undefined' ? Boolean(canManage) : false;
+    var currentId = typeof currentUserId !== 'undefined' ? String(currentUserId) : '';
+    var statusLabels = {
+        owner: 'Владелец',
+        admin: 'Админ сайта',
+        moderator: 'Модератор',
+        member: 'Участник'
+    };
+    var fmtDate = function (value) {
+        if (!value) return '—';
+        var date = new Date(value);
+        if (isNaN(date.getTime())) return '—';
+        return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' });
+    };
+%>
+
+<%- include('partials/nav') %>
+
+<main class="container members-page">
+    <section class="members-head">
+        <div>
+            <span class="members-code">HIKIGAYA // PEOPLE</span>
+            <h1>Люди</h1>
+            <p>Все, кого знает сайт и Discord. Открой профиль, посмотри роли и активность<% if (canManageSafe) { %>, а как админ — настрой оформление и доступ<% } %>.</p>
+        </div>
+        <div class="members-head-actions">
+            <a href="/profile" class="btn-ghost">Мой профиль</a>
+            <% if (canManageSafe) { %>
+                <a href="/admin" class="btn-primary">Админ-панель</a>
+            <% } %>
+        </div>
+    </section>
+
+    <section class="members-stats" aria-label="Сводка">
+        <div class="members-stat">
+            <span class="label">Всего</span>
+            <span class="value"><%= statsSafe.total || 0 %></span>
+        </div>
+        <div class="members-stat">
+            <span class="label">На сервере</span>
+            <span class="value"><%= statsSafe.guild || 0 %></span>
+        </div>
+        <div class="members-stat">
+            <span class="label">Команда</span>
+            <span class="value"><%= statsSafe.staff || 0 %></span>
+        </div>
+        <div class="members-stat">
+            <span class="label">С оформлением</span>
+            <span class="value"><%= statsSafe.custom || 0 %></span>
+        </div>
+    </section>
+
+    <section class="members-toolbar" aria-label="Фильтры">
+        <input type="search" id="memberSearch" class="members-search" placeholder="🔍 Имя, ник или ID" autocomplete="off">
+
+        <select id="memberStatus" class="members-select" aria-label="Статус">
+            <option value="all">Все статусы</option>
+            <option value="owner">Владельцы</option>
+            <option value="admin">Админы сайта</option>
+            <option value="moderator">Модераторы</option>
+            <option value="member">Участники</option>
+        </select>
+
+        <select id="memberSource" class="members-select" aria-label="Источник">
+            <option value="all">Все</option>
+            <option value="guild">На сервере</option>
+            <option value="site">Только на сайте</option>
+            <option value="custom">С оформлением</option>
+        </select>
+
+        <select id="memberSort" class="members-select" aria-label="Сортировка">
+            <option value="status">Сначала команда</option>
+            <option value="name">По имени</option>
+            <option value="joined">По дате входа</option>
+            <option value="balance">По балансу</option>
+        </select>
+
+        <span class="members-count" id="memberCount"><%= membersSafe.length %></span>
+    </section>
+
+    <section class="member-grid" id="memberGrid">
+        <% membersSafe.forEach(function (member) { %>
+            <article class="member-card"
+                     data-name="<%= (member.username + ' ' + (member.handle || '') + ' ' + member.id).toLowerCase() %>"
+                     data-status="<%= member.statusKey %>"
+                     data-source="<%= member.inGuild ? 'guild' : 'site' %>"
+                     data-custom="<%= member.custom ? '1' : '0' %>"
+                     data-rank="<%= member.statusKey === 'owner' ? 0 : member.statusKey === 'admin' ? 1 : member.statusKey === 'moderator' ? 2 : 3 %>"
+                     data-joined="<%= member.joinedAt || '' %>"
+                     data-balance="<%= Number(member.balance || 0) %>">
+                <div class="member-top">
+                    <div class="member-avatar-wrap">
+                        <img class="member-avatar" src="<%= member.icon || member.avatar %>" alt="" loading="lazy">
+                        <span class="member-presence is-<%= member.presence || 'offline' %>" title="<%= member.presence || 'offline' %>"></span>
+                    </div>
+
+                    <div class="member-ident">
+                        <div class="member-name-row">
+                            <h3><%= member.username %></h3>
+                            <% if (member.id === currentId) { %>
+                                <span class="member-badge is-self">ты</span>
+                            <% } %>
+                            <span class="member-badge is-<%= member.statusKey %>"><%= statusLabels[member.statusKey] || member.status %></span>
+                        </div>
+                        <div class="member-sub">
+                            <% if (member.handle) { %>@<%= member.handle %> · <% } %><%= member.id %>
+                        </div>
+                    </div>
+
+                    <a class="member-open" href="/members/<%= member.id %>" title="Открыть профиль" aria-label="Открыть профиль <%= member.username %>">→</a>
+                </div>
+
+                <p class="member-tagline">
+                    <%= member.profile.tagline || member.profile.title || 'Без подписи' %>
+                </p>
+
+                <div class="member-roles">
+                    <% if (member.roles.length) { %>
+                        <% member.roles.slice(0, 3).forEach(function (role) { %>
+                            <span class="member-role"<% if (role.color) { %> style="--role-color: <%= role.color %>"<% } %>>
+                                <span class="dot"></span><%= role.name %>
+                            </span>
+                        <% }); %>
+                        <% if (member.roles.length > 3) { %>
+                            <span class="member-role is-more">+<%= member.roles.length - 3 %></span>
+                        <% } %>
+                    <% } else if (!member.siteRoles.length) { %>
+                        <span class="member-role is-more">без ролей</span>
+                    <% } %>
+
+                    <% member.siteRoles.forEach(function (role) { %>
+                        <span class="member-role is-site"><%= role.name %></span>
+                    <% }); %>
+                </div>
+
+                <div class="member-foot">
+                    <span title="Дата входа на сервер">🕐 <%= fmtDate(member.joinedAt) %></span>
+                    <span title="Баланс">◆ <%= Number(member.balance || 0).toLocaleString('ru-RU') %></span>
+                </div>
+
+                <div class="member-actions">
+                    <a href="/members/<%= member.id %>" class="btn-ghost">Профиль</a>
+                    <% if (canManageSafe) { %>
+                        <a href="/members/<%= member.id %>#settings" class="btn-primary">Настроить</a>
+                    <% } %>
+                </div>
+            </article>
+        <% }); %>
+    </section>
+
+    <p class="members-empty" id="membersEmpty" hidden>Никого не нашлось. Попробуй другой запрос или фильтр.</p>
+</main>
+
+<script>
+(function () {
+    var grid = document.getElementById('memberGrid');
+    var cards = Array.prototype.slice.call(document.querySelectorAll('.member-card'));
+    var search = document.getElementById('memberSearch');
+    var status = document.getElementById('memberStatus');
+    var source = document.getElementById('memberSource');
+    var sort = document.getElementById('memberSort');
+    var count = document.getElementById('memberCount');
+    var empty = document.getElementById('membersEmpty');
+
+    function matches(card) {
+        var query = (search.value || '').trim().toLowerCase();
+        if (query && card.dataset.name.indexOf(query) === -1) return false;
+        if (status.value !== 'all' && card.dataset.status !== status.value) return false;
+
+        if (source.value === 'guild' && card.dataset.source !== 'guild') return false;
+        if (source.value === 'site' && card.dataset.source !== 'site') return false;
+        if (source.value === 'custom' && card.dataset.custom !== '1') return false;
+        return true;
+    }
+
+    function compare(a, b) {
+        if (sort.value === 'name') return a.dataset.name.localeCompare(b.dataset.name, 'ru');
+        if (sort.value === 'joined') {
+            var left = Date.parse(a.dataset.joined) || 0;
+            var right = Date.parse(b.dataset.joined) || 0;
+            return right - left;
+        }
+        if (sort.value === 'balance') {
+            return Number(b.dataset.balance) - Number(a.dataset.balance);
+        }
+        var byRank = Number(a.dataset.rank) - Number(b.dataset.rank);
+        if (byRank !== 0) return byRank;
+        return a.dataset.name.localeCompare(b.dataset.name, 'ru');
+    }
+
+    function apply() {
+        var visible = 0;
+        cards.forEach(function (card) {
+            var show = matches(card);
+            card.hidden = !show;
+            if (show) visible++;
+        });
+
+        cards.slice().sort(compare).forEach(function (card) {
+            grid.appendChild(card);
+        });
+
+        if (count) count.textContent = String(visible);
+        if (empty) empty.hidden = visible > 0;
+    }
+
+    [search, status, source, sort].forEach(function (element) {
+        if (!element) return;
+        var eventName = element.tagName === 'INPUT' ? 'input' : 'change';
+        element.addEventListener(eventName, apply);
+    });
+
+    apply();
+})();
+</script>
+</body>
+</html>

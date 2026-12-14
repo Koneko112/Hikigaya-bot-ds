@@ -49,6 +49,8 @@ const ACTION_LABELS = [
     [/^\/api\/admin\/remove-role-purchase$/, 'Снял платную роль'],
     [/^\/admin\/site\/background$/, 'Поставил общий фон сайта'],
     [/^\/admin\/site\/background\/remove$/, 'Убрал общий фон сайта'],
+    [/^\/api\/admin\/site\/profile\/[^/]+$/, 'Изменил чужой профиль на сайте'],
+    [/^\/api\/admin\/users\/[^/]+\/site-roles$/, 'Изменил роли сайта у пользователя'],
     [/^\/api\/site\/profile$/, 'Обновил оформление профиля'],
     [/^\/api\/site\/background$/, 'Поставил личный фон сайта'],
     [/^\/api\/site\/background\/remove$/, 'Убрал личный фон сайта'],
@@ -151,7 +153,7 @@ function describeBody(body) {
     const keys = [
         'userId', 'targetId', 'amount', 'roleId', 'roleName', 'name',
         'prefix', 'duration', 'days', 'reason', 'permission', 'planId',
-        'channelId', 'channelName', 'tagline', 'accent',
+        'channelId', 'channelName', 'tagline', 'accent', 'roleIds',
     ];
 
     const parts = [];
