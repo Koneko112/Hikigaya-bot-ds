@@ -25,7 +25,7 @@
                 <p style="color: #8b8b96; margin: 0 0 14px; font-size: 0.86rem; line-height: 1.5;">
                     ID канала можно скопировать с включённым режимом разработчика:
                     ПКМ по каналу → «Копировать ID канала». Можно вставить и упоминание <code>&lt;#канал&gt;</code>.
-                    Пустое поле — бот ищет канал «отчёты» или «логи», а голос и верификация пишут в канал модерации.
+                    Пустое поле — бот ищет канал «отчёты» или «логи», а голос, верификация и сайт пишут в канал модерации.
                 </p>
 
                 <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Канал отчётов модерации (баны, муты, варны)</label>
@@ -36,6 +36,9 @@
 
                 <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Канал логов верификации (кто кого проверил)</label>
                 <input type="text" name="verifyLogChannelId" value="<%= config.verifyLogChannelId || '' %>" placeholder="ID канала или пусто" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
+
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Канал логов сайта (вход, просмотры, действия в админке)</label>
+                <input type="text" name="siteLogChannelId" value="<%= config.siteLogChannelId || '' %>" placeholder="ID канала или пусто" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
 
                 <button type="submit" style="background: linear-gradient(180deg, #ffffff, #c9c9d4); color: #09090b; border: none; padding: 10px 24px; border-radius: 8px; cursor: pointer;">💾 Сохранить</button>
             </form>

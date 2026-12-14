@@ -16,16 +16,17 @@ function loadUserTracks(userId) {
     }
 }
 
-function findUploaded(tracks, query) {
+function selectTracks(tracks, query) {
+    if (!tracks.length) return [];
+    if (!query) return tracks.slice().reverse();
     const needle = query.toLowerCase().trim();
-    if (!needle) return tracks[tracks.length - 1] || null;
-    return tracks.find((track) => String(track.originalName || track.filename || '').toLowerCase().includes(needle)) || null;
+    return tracks.filter((track) => String(track.originalName || track.filename || '').toLowerCase().includes(needle));
 }
 
 module.exports = {
     name: 'play',
     aliases: ['играть', 'плей', 'p', 'play-uploaded'],
-    description: 'Играть загруженный трек: !play [название]',
+    description: 'Играть загруженные треки: !play [название] (без названия — все)',
     cooldown: 2,
     async execute(message, args, client) {
         const voiceChannel = message.member?.voice?.channel;
@@ -53,16 +54,16 @@ module.exports = {
         const requestedBy = message.author.tag || message.author.username;
         const tracks = loadUserTracks(message.author.id);
 
-        let track = null;
+        let playlist = [];
 
         if (attachment) {
             if (attachment.size > 25 * 1024 * 1024) {
                 return message.reply('❌ Вложение больше 25 МБ. Загрузи трек через сайт.');
             }
-            track = music.attachmentTrack(attachment, requestedBy);
+            playlist = [music.attachmentTrack(attachment, requestedBy)];
         } else {
-            const uploaded = findUploaded(tracks, query);
-            if (!uploaded) {
+            const selected = selectTracks(tracks, query);
+            if (!selected.length) {
                 return message.reply({
                     embeds: [createEmbed({
                         title: 'HIKIGAYA // AUDIO',
@@ -74,20 +75,29 @@ module.exports = {
                     })],
                 });
             }
-            track = music.fileTrack(uploaded, requestedBy);
+            playlist = selected.map((track) => music.fileTrack(track, requestedBy));
         }
 
         const existing = music.getQueue(message.guildId);
         const wasPlaying = Boolean(existing?.playing);
+        const startPosition = existing?.songs?.length || 0;
 
         try {
-            const queue = await music.play(message.guild, voiceChannel, message.channel, track);
+            let queue = null;
+            for (const track of playlist) {
+                queue = await music.play(message.guild, voiceChannel, message.channel, track);
+            }
 
             if (wasPlaying) {
+                const added = playlist.length;
+                const description = added === 1
+                    ? `➕ **${music.cleanTitle(playlist[0].title)}** добавлен в очередь.\nПозиция: **${startPosition + 1}**`
+                    : `➕ Добавлено треков: **${added}**\nПозиции: **${startPosition + 1}–${startPosition + added}**`;
+
                 return message.reply({
                     embeds: [createEmbed({
                         title: 'HIKIGAYA // QUEUE',
-                        description: `➕ **${music.cleanTitle(track.title)}** добавлен в очередь.\nПозиция: **${queue.songs.length}**`,
+                        description,
                         color: COLORS.silver,
                         section: 'AUDIO',
                     })],
@@ -95,8 +105,13 @@ module.exports = {
                 });
             }
 
+            const embed = music.nowPlayingEmbed(queue);
+            if (playlist.length > 1) {
+                embed.setDescription(`${embed.data.description}\nВсего в очереди: **${playlist.length}**`);
+            }
+
             return message.reply({
-                embeds: [music.nowPlayingEmbed(queue)],
+                embeds: [embed],
                 components: [music.controlsRow()],
             });
         } catch (error) {

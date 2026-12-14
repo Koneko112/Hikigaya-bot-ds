@@ -26,7 +26,7 @@ const definitions = [
     { name: 'ping', description: 'Проверить задержку бота', command: 'ping' },
     {
         name: 'play',
-        description: 'Играть загруженный трек или аудиовложение',
+        description: 'Играть загруженные треки (без названия — все по очереди)',
         command: 'play',
         defer: true,
         options: [

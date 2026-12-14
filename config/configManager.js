@@ -10,6 +10,7 @@ const defaultConfig = {
     logChannelId: null,
     voiceLogChannelId: null,
     verifyLogChannelId: null,
+    siteLogChannelId: null,
     economy: {
         dailyAmount: 100,
         workMin: 10,

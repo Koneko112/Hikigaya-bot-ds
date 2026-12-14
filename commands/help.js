@@ -36,7 +36,7 @@ const USAGE = {
     profile: '!profile [@user]',
     'role-status': '!role-status',
     'команда': '!команда',
-    play: '!play [название | файл]',
+    play: '!play [название | без названия — все]',
     queue: '!queue',
     nowplaying: '!nowplaying',
     skip: '!skip',

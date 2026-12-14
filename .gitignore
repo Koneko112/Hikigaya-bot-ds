@@ -6,6 +6,7 @@ node_modules/
 .env.*
 !.env.example
 .github-token.txt
+github-token.txt
 *.pem
 *.key
 

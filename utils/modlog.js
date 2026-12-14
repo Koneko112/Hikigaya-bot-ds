@@ -33,6 +33,12 @@ const TYPES = {
         names: ['верификация-логи', 'логи-верификации', 'verify-logs'],
         section: 'VERIFY LOG',
     },
+    site: {
+        env: settings.siteLogChannelId,
+        configKey: 'siteLogChannelId',
+        names: ['логи-сайта', 'сайт-логи', 'логи-веб', 'веб-логи', 'site-logs'],
+        section: 'SITE LOG',
+    },
 };
 
 // Недавно залогированные действия: чтобы действие из команды и событие Discord
@@ -147,10 +153,16 @@ function logVerification(guild, payload) {
     return sendLog(guild, 'verification', payload);
 }
 
+/** Запись о событиях веб-панели: вход, просмотры, действия в админке. */
+function logSite(guild, payload) {
+    return sendLog(guild, 'site', payload);
+}
+
 module.exports = {
     logAction,
     logVoice,
     logVerification,
+    logSite,
     sendLog,
     findLogChannel,
     findChannel,

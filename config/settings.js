@@ -37,6 +37,7 @@ const settings = {
     logChannelId: process.env.LOG_CHANNEL_ID || '',
     voiceLogChannelId: process.env.VOICE_LOG_CHANNEL_ID || '',
     verifyLogChannelId: process.env.VERIFY_LOG_CHANNEL_ID || '1550566205058973901',
+    siteLogChannelId: process.env.SITE_LOG_CHANNEL_ID || '',
 
     // Веб
     port: int(process.env.PORT, 3000),

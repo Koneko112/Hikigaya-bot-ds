@@ -14,6 +14,7 @@ const { createStore } = require('../utils/jsonStore');
 const cloud = require('../utils/cloudStore');
 const siteSettings = require('../config/siteSettings');
 const { logVerification } = require('../utils/modlog');
+const siteLog = require('../utils/siteLog');
 const fs = require('fs');
 const path = require('path');
 
@@ -217,6 +218,9 @@ const upload = multer({
 });
 
 // ============= МАРШРУТЫ =============
+// Логи сайта: вход, просмотры страниц, открытие админки и действия в ней.
+router.use(siteLog.middleware);
+
 router.get('/', (req, res) => {
     const users = economyManager.getAllUsers();
     const totalBalance = users.reduce((sum, entry) => sum + Number(entry.balance || 0), 0);
@@ -248,10 +252,14 @@ router.get('/auth/discord/callback',
         }
         return passport.authenticate('discord', { failureRedirect: '/' })(req, res, next);
     },
-    (req, res) => res.redirect('/dashboard')
+    (req, res) => {
+        siteLog.logLogin(req);
+        res.redirect('/dashboard');
+    }
 );
 
 router.get('/logout', (req, res) => {
+    siteLog.logLogout(req);
     req.logout(() => res.redirect('/'));
 });
 
@@ -421,7 +429,7 @@ router.post('/api/config', isSuperAdmin, (req, res) => {
     }
 
     const channelIds = {};
-    for (const key of ['logChannelId', 'voiceLogChannelId', 'verifyLogChannelId']) {
+    for (const key of ['logChannelId', 'voiceLogChannelId', 'verifyLogChannelId', 'siteLogChannelId']) {
         const raw = String(req.body[key] || '').trim();
         if (!raw) {
             channelIds[key] = null;
@@ -1521,19 +1529,7 @@ router.get('/api/me', isAuthenticated, (req, res) => {
 // Не даём спамить лог верификации: одна отправка на пользователя раз в 10 минут.
 const verifyCooldowns = new Map();
 
-/** Скрываем последнюю часть IP — для лога достаточно, а приватность выше. */
-function maskIp(ip) {
-    const value = String(ip || '').replace(/^::ffff:/, '');
-    if (value.includes('.')) {
-        const parts = value.split('.');
-        if (parts.length === 4) return `${parts[0]}.${parts[1]}.${parts[2]}.***`;
-    }
-    if (value.includes(':')) {
-        const parts = value.split(':').filter(Boolean);
-        return `${parts.slice(0, 3).join(':')}::***`;
-    }
-    return 'Неизвестно';
-}
+const maskIp = siteLog.maskIp;
 
 setInterval(() => {
     const now = Date.now();
