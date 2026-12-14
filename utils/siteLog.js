@@ -31,6 +31,7 @@ const SKIP_PREFIXES = [
 
 const ACTION_LABELS = [
     [/^\/api\/config$/, 'Сохранил настройки сервера'],
+    [/^\/api\/automod$/, 'Изменил настройки автомодерации'],
     [/^\/api\/admin\/economy\/add$/, 'Выдал монеты через сайт'],
     [/^\/api\/admin\/economy\/remove$/, 'Снял монеты через сайт'],
     [/^\/api\/admin\/youtube\/add$/, 'Добавил YouTube-канал'],

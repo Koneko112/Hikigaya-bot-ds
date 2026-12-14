@@ -1,6 +1,7 @@
 const configManager = require('../config/configManager');
 const settings = require('../config/settings');
 const profileCommand = require('../commands/profile');
+const automod = require('../utils/automod');
 
 const cooldowns = new Map();
 
@@ -38,6 +39,14 @@ module.exports = {
             profileCommand.updateMessageCount(message.author.id);
         } catch (error) {
             console.error('Ошибка обновления статистики:', error.message);
+        }
+
+        // Автомодерация: спам, капс, ссылки, инвайты и т.д.
+        // Если сообщение нарушило правило — оно уже удалено и наказание выдано.
+        try {
+            if (await automod.handle(message)) return;
+        } catch (error) {
+            console.error('Ошибка автомодерации:', error.message);
         }
 
         const prefix = getPrefix();

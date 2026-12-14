@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Автомодерация</title>
+    <link rel="stylesheet" href="/styles.css">
+    <style>
+        .am-card {
+            background: #0f0f13;
+            border: 1px solid rgba(255,255,255,0.10);
+            border-radius: 16px;
+            padding: 22px 24px;
+            margin-bottom: 18px;
+        }
+        .am-card h2 {
+            margin: 0 0 4px;
+            font-size: 1.05rem;
+        }
+        .am-hint {
+            color: #8b8b96;
+            font-size: 0.86rem;
+            line-height: 1.5;
+            margin: 0 0 16px;
+        }
+        .am-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 12px;
+            color: #f3f3f6;
+            font-size: 0.92rem;
+        }
+        .am-row input[type="checkbox"] {
+            width: 17px;
+            height: 17px;
+            accent-color: #e8e8f0;
+        }
+        .am-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+            margin: 12px 0 4px;
+        }
+        .am-grid label {
+            display: block;
+            color: #8b8b96;
+            font-size: 0.8rem;
+            margin-bottom: 4px;
+        }
+        .am-input,
+        .am-textarea {
+            width: 100%;
+            padding: 10px 14px;
+            background: #060608;
+            border: 1px solid rgba(255,255,255,0.10);
+            border-radius: 8px;
+            color: #f3f3f6;
+            font-size: 0.9rem;
+        }
+        .am-textarea {
+            min-height: 92px;
+            resize: vertical;
+            line-height: 1.5;
+            margin-bottom: 12px;
+        }
+        .am-rule {
+            border-top: 1px solid rgba(255,255,255,0.06);
+            padding-top: 14px;
+            margin-top: 16px;
+        }
+        .am-rule:first-of-type {
+            border-top: none;
+            padding-top: 0;
+            margin-top: 0;
+        }
+        .am-badge {
+            display: inline-block;
+            background: rgba(255,255,255,0.07);
+            color: #e8e8f0;
+            padding: 2px 10px;
+            border-radius: 12px;
+            font-size: 0.68rem;
+            font-weight: 600;
+            margin-left: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+        }
+        .am-save {
+            background: linear-gradient(180deg, #ffffff, #c9c9d4);
+            color: #09090b;
+            border: none;
+            padding: 12px 28px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        .am-saved {
+            background: rgba(216,255,233,0.08);
+            border: 1px solid rgba(216,255,233,0.35);
+            color: #d8ffe9;
+            padding: 10px 16px;
+            border-radius: 10px;
+            margin-bottom: 16px;
+            font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/nav') %>
+    <div class="container">
+        <h1>🤖 Автомодерация</h1>
+        <p><a href="/admin" style="color: #8b8b96;">← Назад</a></p>
+
+        <% if (saved) { %>
+            <div class="am-saved">✅ Настройки автомодерации сохранены.</div>
+        <% } %>
+
+        <form method="POST" action="/api/automod">
+            <div class="am-card">
+                <h2>Основное</h2>
+                <p class="am-hint">
+                    Бот сам удаляет нарушение, выдаёт страйк и применяет наказание по лестнице.
+                    Админы, модераторы и роли из исключений не проверяются.
+                </p>
+
+                <label class="am-row"><input type="checkbox" name="enabled" <%= config.enabled ? 'checked' : '' %>> Автомодерация включена</label>
+                <label class="am-row"><input type="checkbox" name="deleteMessage" <%= config.deleteMessage ? 'checked' : '' %>> Удалять сообщение с нарушением</label>
+                <label class="am-row"><input type="checkbox" name="notifyChannel" <%= config.notifyChannel ? 'checked' : '' %>> Писать уведомление в канал</label>
+                <label class="am-row"><input type="checkbox" name="dmUser" <%= config.dmUser ? 'checked' : '' %>> Отправлять нарушителю ЛС</label>
+
+                <div class="am-grid">
+                    <div>
+                        <label>Срок страйков (дней)</label>
+                        <input class="am-input" type="number" name="warnDecayDays" min="0" max="365" value="<%= config.warnDecayDays %>">
+                    </div>
+                    <div>
+                        <label>Пауза между наказаниями (сек.)</label>
+                        <input class="am-input" type="number" name="cooldownSeconds" min="0" max="300" value="<%= config.cooldownSeconds %>">
+                    </div>
+                </div>
+                <p class="am-hint" style="margin: 8px 0 0;">
+                    Срок страйков: через сколько дней старые нарушения перестают считать. 0 — никогда не сгорают.
+                    Пауза защищает от каскада наказаний за один спам-залп.
+                </p>
+            </div>
+
+            <div class="am-card">
+                <h2>Исключения</h2>
+                <p class="am-hint">ID каналов и ролей — через запятую, пробел или с новой строки. Можно вставлять упоминания <code>&lt;#канал&gt;</code> и <code>&lt;@&amp;роль&gt;</code>.</p>
+
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Каналы без проверки</label>
+                <textarea class="am-textarea" name="ignoredChannelIds" placeholder="123456789012345678, 987654321098765432"><%= config.ignoredChannelIds.join('\n') %></textarea>
+
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Роли без проверки</label>
+                <textarea class="am-textarea" name="exemptRoleIds" placeholder="123456789012345678"><%= config.exemptRoleIds.join('\n') %></textarea>
+            </div>
+
+            <div class="am-card">
+                <h2>Правила</h2>
+                <p class="am-hint">Правило срабатывает на первое совпадение. Сообщение удаляется, нарушителю выдаётся страйк.</p>
+
+                <div class="am-rule">
+                    <label class="am-row"><input type="checkbox" name="badWordsEnabled" <%= config.rules.badWords.enabled ? 'checked' : '' %>> Запрещённые слова <span class="am-badge"><%= config.rules.badWords.words.length %> слов</span></label>
+                    <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Список слов — по одному в строке или через запятую</label>
+                    <textarea class="am-textarea" name="badWords"><%= config.rules.badWords.words.join('\n') %></textarea>
+                </div>
+
+                <div class="am-rule">
+                    <label class="am-row"><input type="checkbox" name="invitesEnabled" <%= config.rules.invites.enabled ? 'checked' : '' %>> Инвайты Discord (discord.gg/…)</label>
+                </div>
+
+                <div class="am-rule">
+                    <label class="am-row"><input type="checkbox" name="linksEnabled" <%= config.rules.links.enabled ? 'checked' : '' %>> Ссылки вне белого списка</label>
+                    <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Белый список доменов — по одному в строке</label>
+                    <textarea class="am-textarea" name="linksWhitelist"><%= config.rules.links.whitelist.join('\n') %></textarea>
+                </div>
+
+                <div class="am-rule">
+                    <label class="am-row"><input type="checkbox" name="capsEnabled" <%= config.rules.caps.enabled ? 'checked' : '' %>> Капс</label>
+                    <div class="am-grid">
+                        <div>
+                            <label>Минимум букв</label>
+                            <input class="am-input" type="number" name="capsMinLength" min="4" max="100" value="<%= config.rules.caps.minLength %>">
+                        </div>
+                        <div>
+                            <label>Процент заглавных</label>
+                            <input class="am-input" type="number" name="capsPercent" min="50" max="100" value="<%= config.rules.caps.percent %>">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="am-rule">
+                    <label class="am-row"><input type="checkbox" name="mentionsEnabled" <%= config.rules.mentions.enabled ? 'checked' : '' %>> Массовые упоминания</label>
+                    <div class="am-grid">
+                        <div>
+                            <label>Максимум упоминаний</label>
+                            <input class="am-input" type="number" name="mentionsMax" min="2" max="20" value="<%= config.rules.mentions.max %>">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="am-rule">
+                    <label class="am-row"><input type="checkbox" name="spamEnabled" <%= config.rules.spam.enabled ? 'checked' : '' %>> Спам</label>
+                    <div class="am-grid">
+                        <div>
+                            <label>Сообщений</label>
+                            <input class="am-input" type="number" name="spamCount" min="2" max="20" value="<%= config.rules.spam.count %>">
+                        </div>
+                        <div>
+                            <label>За секунд</label>
+                            <input class="am-input" type="number" name="spamSeconds" min="2" max="60" value="<%= config.rules.spam.seconds %>">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="am-rule">
+                    <label class="am-row"><input type="checkbox" name="repeatsEnabled" <%= config.rules.repeats.enabled ? 'checked' : '' %>> Повторы одного сообщения</label>
+                    <div class="am-grid">
+                        <div>
+                            <label>Повторов</label>
+                            <input class="am-input" type="number" name="repeatsCount" min="2" max="10" value="<%= config.rules.repeats.count %>">
+                        </div>
+                        <div>
+                            <label>За секунд</label>
+                            <input class="am-input" type="number" name="repeatsSeconds" min="2" max="120" value="<%= config.rules.repeats.seconds %>">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="am-card">
+                <h2>Лестница наказаний</h2>
+                <p class="am-hint">
+                    1-й страйк — всегда предупреждение. Дальше — мут на указанное время.
+                    Последняя ступень (5+ страйков) повторяется для всех следующих нарушений.
+                </p>
+
+                <div class="am-grid">
+                    <div>
+                        <label>2-й страйк — мут, минут</label>
+                        <input class="am-input" type="number" name="mute2" min="1" max="40320" value="<%= minutes[2] || 10 %>">
+                    </div>
+                    <div>
+                        <label>3-й страйк — мут, минут</label>
+                        <input class="am-input" type="number" name="mute3" min="1" max="40320" value="<%= minutes[3] || 60 %>">
+                    </div>
+                    <div>
+                        <label>4-й страйк — мут, минут</label>
+                        <input class="am-input" type="number" name="mute4" min="1" max="40320" value="<%= minutes[4] || 1440 %>">
+                    </div>
+                    <div>
+                        <label>5-й и далее — мут, минут</label>
+                        <input class="am-input" type="number" name="mute5" min="1" max="40320" value="<%= minutes[5] || 10080 %>">
+                    </div>
+                </div>
+                <p class="am-hint" style="margin: 8px 0 0;">
+                    60 минут = час, 1440 = сутки, 10080 = неделя (максимум Discord — 28 дней).
+                </p>
+            </div>
+
+            <button type="submit" class="am-save">💾 Сохранить</button>
+        </form>
+    </div>
+    <footer class="footer">
+        © <%= new Date().getFullYear() %> HIKIGAYA // SYSTEM
+    </footer>
+</body>
+</html>

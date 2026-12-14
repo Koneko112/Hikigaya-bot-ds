@@ -7,6 +7,7 @@ const shopManager = require('../config/shopManager');
 const paidRoles = require('../config/paidRolesManager');
 const referralsManager = require('../config/referralsManager');
 const warningsManager = require('../config/warningsManager');
+const automodManager = require('../config/automodManager');
 const { loadYoutube, saveYoutube } = require('../utils/youtubeRSS');
 const settings = require('../config/settings');
 const { dataPath, uploadPath, toStoredPath, resolveUploadPath } = require('../config/paths');
@@ -451,6 +452,82 @@ router.post('/api/config', isSuperAdmin, (req, res) => {
     });
 
     res.redirect('/admin/settings');
+});
+
+router.get('/admin/automod', isSuperAdmin, (req, res) => {
+    const config = automodManager.getConfig();
+    const minutes = {};
+    for (const step of config.ladder) minutes[step.strikes] = step.minutes;
+
+    res.render('admin/automod', {
+        user: req.user,
+        config,
+        minutes,
+        saved: req.query.saved === '1',
+    });
+});
+
+router.post('/api/automod', isSuperAdmin, (req, res) => {
+    const body = req.body || {};
+    const text = (value) => String(value || '').trim();
+    const bool = (value) => value === 'on' || value === 'true' || value === '1';
+    const int = (value, min, max, fallback) => {
+        const parsed = Number.parseInt(value, 10);
+        if (!Number.isFinite(parsed)) return fallback;
+        return Math.min(max, Math.max(min, parsed));
+    };
+    const ids = (value) => text(value).split(/[\s,;]+/).filter(Boolean);
+    const lines = (value) => text(value).split(/[\n,;]+/).map((item) => item.trim()).filter(Boolean);
+
+    const ladder = [2, 3, 4, 5].map((strikes) => ({
+        strikes,
+        action: 'mute',
+        minutes: int(body[`mute${strikes}`], 1, 40320, [10, 60, 1440, 10080][strikes - 2]),
+    }));
+
+    automodManager.saveConfig({
+        enabled: bool(body.enabled),
+        notifyChannel: bool(body.notifyChannel),
+        dmUser: bool(body.dmUser),
+        deleteMessage: bool(body.deleteMessage),
+        cooldownSeconds: int(body.cooldownSeconds, 0, 300, 12),
+        warnDecayDays: int(body.warnDecayDays, 0, 365, 30),
+        ignoredChannelIds: ids(body.ignoredChannelIds),
+        exemptRoleIds: ids(body.exemptRoleIds),
+        rules: {
+            badWords: {
+                enabled: bool(body.badWordsEnabled),
+                words: lines(body.badWords),
+            },
+            invites: { enabled: bool(body.invitesEnabled) },
+            links: {
+                enabled: bool(body.linksEnabled),
+                whitelist: lines(body.linksWhitelist),
+            },
+            caps: {
+                enabled: bool(body.capsEnabled),
+                minLength: int(body.capsMinLength, 4, 100, 15),
+                percent: int(body.capsPercent, 50, 100, 70),
+            },
+            mentions: {
+                enabled: bool(body.mentionsEnabled),
+                max: int(body.mentionsMax, 2, 20, 5),
+            },
+            spam: {
+                enabled: bool(body.spamEnabled),
+                count: int(body.spamCount, 2, 20, 6),
+                seconds: int(body.spamSeconds, 2, 60, 8),
+            },
+            repeats: {
+                enabled: bool(body.repeatsEnabled),
+                count: int(body.repeatsCount, 2, 10, 4),
+                seconds: int(body.repeatsSeconds, 2, 120, 20),
+            },
+        },
+        ladder,
+    });
+
+    res.redirect('/admin/automod?saved=1');
 });
 
 router.get('/admin/moderation', isAdmin, (req, res) => {

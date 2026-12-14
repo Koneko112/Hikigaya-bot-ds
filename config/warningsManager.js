@@ -31,6 +31,43 @@ function getUserWarnings(guildId, userId) {
     return guild.users[String(userId)] || [];
 }
 
+/** Предупреждения за последние N дней. При days = 0 — все предупреждения. */
+function getRecentWarnings(guildId, userId, days) {
+    const warnings = getUserWarnings(guildId, userId);
+    const span = Number(days);
+    if (!Number.isFinite(span) || span <= 0) return warnings;
+
+    const cutoff = Date.now() - span * 24 * 60 * 60 * 1000;
+    return warnings.filter((warning) => Number(warning.timestamp || 0) >= cutoff);
+}
+
+function countRecentWarnings(guildId, userId, days) {
+    return getRecentWarnings(guildId, userId, days).length;
+}
+
+/** Предупреждения, выданные автомодерацией (moderator = 'automod'). */
+function getAutomodWarnings(guildId, userId, days) {
+    return getRecentWarnings(guildId, userId, days)
+        .filter((warning) => String(warning.moderator) === 'automod');
+}
+
+function countAutomodWarnings(guildId, userId, days) {
+    return getAutomodWarnings(guildId, userId, days).length;
+}
+
+/** Сбросить только автоматические страйки, ручные варны остаются. */
+function clearAutomodWarnings(guildId, userId) {
+    const warnings = ensureGuildUser(guildId, userId);
+    const kept = warnings.filter((warning) => String(warning.moderator) !== 'automod');
+    const removed = warnings.length - kept.length;
+    if (!removed) return 0;
+
+    warnings.length = 0;
+    warnings.push(...kept);
+    store.markDirty();
+    return removed;
+}
+
 function ensureGuildUser(guildId, userId) {
     const data = normalize();
     const guildKey = String(guildId);
@@ -85,6 +122,11 @@ function getAllWarnings() {
 
 module.exports = {
     getUserWarnings,
+    getRecentWarnings,
+    countRecentWarnings,
+    getAutomodWarnings,
+    countAutomodWarnings,
+    clearAutomodWarnings,
     addWarning,
     removeLastWarning,
     clearWarnings,

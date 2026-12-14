@@ -1,0 +1,94 @@
+{
+  "enabled": true,
+  "notifyChannel": true,
+  "dmUser": true,
+  "deleteMessage": true,
+  "cooldownSeconds": 12,
+  "warnDecayDays": 30,
+  "ignoredChannelIds": [],
+  "exemptRoleIds": [],
+  "rules": {
+    "badWords": {
+      "enabled": true,
+      "words": [
+        "блядь",
+        "блят",
+        "хуй",
+        "пизд",
+        "ебат",
+        "ебал",
+        "ебан",
+        "ёбан",
+        "сука",
+        "мудак",
+        "долбоеб",
+        "пидор",
+        "шлюха",
+        "нахуй"
+      ]
+    },
+    "invites": {
+      "enabled": true
+    },
+    "links": {
+      "enabled": true,
+      "whitelist": [
+        "youtube.com",
+        "youtu.be",
+        "twitch.tv",
+        "tenor.com",
+        "giphy.com",
+        "imgur.com",
+        "discord.com",
+        "discordapp.com",
+        "github.com"
+      ]
+    },
+    "caps": {
+      "enabled": true,
+      "minLength": 15,
+      "percent": 70
+    },
+    "mentions": {
+      "enabled": true,
+      "max": 5
+    },
+    "spam": {
+      "enabled": true,
+      "count": 6,
+      "seconds": 8
+    },
+    "repeats": {
+      "enabled": true,
+      "count": 4,
+      "seconds": 20
+    }
+  },
+  "ladder": [
+    {
+      "strikes": 1,
+      "action": "warn",
+      "minutes": 0
+    },
+    {
+      "strikes": 2,
+      "action": "mute",
+      "minutes": 10
+    },
+    {
+      "strikes": 3,
+      "action": "mute",
+      "minutes": 60
+    },
+    {
+      "strikes": 4,
+      "action": "mute",
+      "minutes": 1440
+    },
+    {
+      "strikes": 5,
+      "action": "mute",
+      "minutes": 10080
+    }
+  ]
+}
