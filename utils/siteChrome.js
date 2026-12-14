@@ -66,6 +66,30 @@ body {
 </style>`;
 }
 
+function clampChannel(value) {
+    return Math.min(255, Math.max(0, value));
+}
+
+/** Личный акцент пользователя живёт в CSS-переменных и работает на всех страницах. */
+function accentStyle(profile) {
+    const accent = profile && typeof profile.accent === 'string' ? profile.accent.trim() : '';
+    if (!/^#[0-9a-f]{6}$/i.test(accent)) return '';
+
+    const r = clampChannel(parseInt(accent.slice(1, 3), 16));
+    const g = clampChannel(parseInt(accent.slice(3, 5), 16));
+    const b = clampChannel(parseInt(accent.slice(5, 7), 16));
+
+    return `
+<style id="hikigaya-site-accent">
+:root {
+    --hk-accent: ${accent.toLowerCase()};
+    --hk-accent-soft: rgba(${r}, ${g}, ${b}, 0.16);
+    --hk-accent-line: rgba(${r}, ${g}, ${b}, 0.42);
+    --hk-accent-glow: rgba(${r}, ${g}, ${b}, 0.24);
+}
+</style>`;
+}
+
 function settingsChrome({ isAdmin, background, personal }) {
     const overlayPercent = Math.round(clampOverlay(background && background.overlay) * 100);
     const currentUrl = escapeHtml(personal && personal.url ? personal.url : '');
@@ -196,8 +220,9 @@ function settingsChrome({ isAdmin, background, personal }) {
 </script>`;
 }
 
-function buildSiteChrome({ isAdmin, user, background, personal }) {
+function buildSiteChrome({ isAdmin, user, background, personal, profile }) {
     let html = backgroundStyle(background);
+    html += accentStyle(profile);
     if (user) html += settingsChrome({ isAdmin, background, personal });
     return html;
 }

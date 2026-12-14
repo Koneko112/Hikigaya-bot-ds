@@ -1,304 +1,541 @@
 <!DOCTYPE html>
-<html>
+<html lang="ru">
 <head>
-    <title>Профиль</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Профиль // HIKIGAYA</title>
     <link rel="stylesheet" href="/styles.css">
-    <style>
-        .profile-wrapper {
-            display: flex;
-            gap: 30px;
-            align-items: flex-start;
-            flex-wrap: wrap;
-        }
-        .profile-sidebar {
-            flex: 0 0 280px;
-        }
-        .profile-card {
-            background: #0f0f13;
-            border-radius: 16px;
-            border: 1px solid rgba(255,255,255,0.10);
-            padding: 24px;
-            text-align: center;
-        }
-        .avatar {
-            width: 120px;
-            height: 120px;
-            border-radius: 50%;
-            border: 3px solid #e8e8f0;
-            object-fit: cover;
-        }
-        .profile-name {
-            margin-top: 12px;
-            font-size: 1.4rem;
-        }
-        .profile-stats {
-            color: #8b8b96;
-            font-size: 0.9rem;
-            margin-top: 8px;
-        }
-        .profile-stats strong {
-            color: #fff;
-        }
-        .profile-id {
-            margin-top: 16px;
-            font-size: 0.85rem;
-            color: #6b6b76;
-        }
-        .profile-menu {
-            background: #0f0f13;
-            border-radius: 16px;
-            border: 1px solid rgba(255,255,255,0.10);
-            padding: 16px;
-            margin-top: 16px;
-        }
-        .profile-menu a {
-            display: block;
-            padding: 10px 16px;
-            border-radius: 8px;
-            color: #8b8b96;
-            text-decoration: none;
-            transition: 0.2s;
-            font-size: 0.95rem;
-        }
-        .profile-menu a:hover {
-            background: rgba(255,255,255,0.07);
-            color: #fff;
-        }
-        .profile-menu a.active {
-            background: rgba(255,255,255,0.10);
-            color: #e8e8f0;
-        }
-        .profile-menu a.admin-link {
-            color: #e8e8ef;
-        }
-        .profile-content {
-            flex: 1;
-            min-width: 280px;
-        }
-        .tab-content {
-            background: #0f0f13;
-            border-radius: 16px;
-            border: 1px solid rgba(255,255,255,0.10);
-            padding: 24px;
-            animation: fadeIn 0.3s ease;
-        }
-        .tab-content h2 {
-            font-size: 1.2rem;
-            margin-bottom: 16px;
-        }
-        .info-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-        }
-        .info-grid div span {
-            color: #8b8b96;
-            display: block;
-            font-size: 0.85rem;
-        }
-        .info-grid div strong {
-            font-size: 1.05rem;
-        }
-        @keyframes fadeIn {
-            from {
-                opacity: 0;
-                transform: translateY(10px);
-            }
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-        @media (max-width: 768px) {
-            .profile-wrapper {
-                flex-direction: column;
-            }
-            .profile-sidebar {
-                flex: 1;
-                width: 100%;
-            }
-            .info-grid {
-                grid-template-columns: 1fr;
-            }
-        }
-    </style>
 </head>
 <body>
+<%
+    var overviewSafe = typeof overview !== 'undefined' && overview ? overview : {};
+    var profileSafe = typeof profile !== 'undefined' && profile ? profile : {};
+    var rolesSafe = Array.isArray(overviewSafe.roles) ? overviewSafe.roles : [];
+    var siteRolesSafe = Array.isArray(overviewSafe.siteRoles) ? overviewSafe.siteRoles : [];
+    var discordPerms = Array.isArray(overviewSafe.discordPermissions) ? overviewSafe.discordPermissions : [];
+    var sitePerms = Array.isArray(overviewSafe.sitePermissions) ? overviewSafe.sitePermissions : [];
 
-    <%- include('partials/nav') %>
+    // Дефолты на случай, если страницу отрендерили без части данных.
+    var balanceSafe = typeof balance !== 'undefined' ? balance : 0;
+    var messagesSafe = typeof messages !== 'undefined' ? messages : 0;
+    var commandsSafe = typeof commands !== 'undefined' ? commands : 0;
+    var totalEarnedSafe = typeof totalEarned !== 'undefined' ? totalEarned : 0;
+    var totalSpentSafe = typeof totalSpent !== 'undefined' ? totalSpent : 0;
+    var inventorySafe = typeof inventory !== 'undefined' && Array.isArray(inventory) ? inventory : [];
+    var canAdminSafe = typeof canAdmin !== 'undefined' ? canAdmin : false;
 
-    <div class="container">
-        <div class="profile-wrapper">
+    var fmtDate = function (value) {
+        if (!value) return '—';
+        var date = new Date(value);
+        if (isNaN(date.getTime())) return '—';
+        return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+    };
+    var fmtDateTime = function (value) {
+        if (!value) return '—';
+        var date = new Date(value);
+        if (isNaN(date.getTime())) return '—';
+        return date.toLocaleString('ru-RU', {
+            day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+        });
+    };
+    var fmtRelative = function (value) {
+        if (!value) return 'ещё не заходил';
+        var date = new Date(value);
+        if (isNaN(date.getTime())) return '—';
+        var diff = Date.now() - date.getTime();
+        var minutes = Math.floor(diff / 60000);
+        if (minutes < 1) return 'только что';
+        if (minutes < 60) return minutes + ' мин назад';
+        var hours = Math.floor(minutes / 60);
+        if (hours < 24) return hours + ' ч назад';
+        var days = Math.floor(hours / 24);
+        if (days < 30) return days + ' дн назад';
+        return fmtDate(value);
+    };
 
-            <!-- ЛЕВАЯ КОЛОНКА -->
-            <div class="profile-sidebar">
-                <div class="profile-card">
-                    <img src="<%= user.avatar ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=256` : 'https://cdn.discordapp.com/embed/avatars/0.png' %>" alt="Аватар" class="avatar">
-                    <h2 class="profile-name"><%= user.username %></h2>
-                    <div class="profile-stats">
-                        <div>💰 <strong><%= balance || 0 %></strong> монет</div>
-                        <div style="margin-top: 4px;">📊 <strong><%= messages || 0 %></strong> сообщений</div>
-                        <div style="margin-top: 4px;">🎮 <strong><%= commands || 0 %></strong> команд</div>
-                    </div>
-                    <div class="profile-id">🆔 <%= user.id %></div>
-                </div>
+    var accountAvatar = user && user.avatar
+        ? 'https://cdn.discordapp.com/avatars/' + user.id + '/' + user.avatar + '.png?size=256'
+        : 'https://cdn.discordapp.com/embed/avatars/0.png';
+    var iconSrc = (typeof profileIcon !== 'undefined' && profileIcon) ? profileIcon : accountAvatar;
+    var bannerSrc = (typeof profileBanner !== 'undefined' && profileBanner) ? profileBanner : '';
+    var accent = (profileSafe.accent || '').trim();
+    var accentStyle = accent ? ('--profile-accent:' + accent + ';') : '';
+    var statusText = overviewSafe.status || 'Участник';
+    var displayTitle = profileSafe.title || statusText;
+    var displayTagline = profileSafe.tagline || 'Пока без подписи. Добавь пару слов о себе в настройках профиля.';
+    var level = Math.floor((messagesSafe || 0) / 100);
+    var progress = (messagesSafe || 0) % 100;
+    var lastVisitValue = previousVisit || profileSafe.lastSeenAt;
+    var memberVerified = Boolean(overviewSafe.joinedAt);
+    var accents = [
+        ['', 'По умолчанию'],
+        ['#ffffff', 'Белый'],
+        ['#c9c9d4', 'Серебро'],
+        ['#9bd1ff', 'Лёд'],
+        ['#a7f3d0', 'Мята'],
+        ['#c4b5fd', 'Лаванда'],
+        ['#fde68a', 'Янтарь']
+    ];
+%>
 
-                <div class="profile-menu">
-                    <a href="#" class="active" data-tab="info">📋 Информация</a>
-                    <a href="#" data-tab="inventory">🎒 Инвентарь</a>
-                    <a href="#" data-tab="settings">⚙️ Настройки</a>
-                    <% if (user && user.id === '629216255873908736','1091889146265604117' ) { %>
-                        <a href="/admin" class="admin-link">🔨 Админ панель</a>
+<%- include('partials/nav') %>
+
+<main class="container profile-page">
+    <a class="back-link" href="/dashboard">← Панель управления</a>
+
+    <section class="profile-hero<%= bannerSrc ? '' : ' is-default' %>" style="<%= accentStyle %>">
+        <div class="profile-hero-bg">
+            <% if (bannerSrc) { %>
+                <img src="<%= bannerSrc %>" alt="">
+            <% } %>
+        </div>
+        <div class="profile-hero-grid"></div>
+
+        <div class="profile-hero-inner">
+            <div class="profile-avatar-wrap">
+                <img class="profile-avatar" src="<%= iconSrc %>" alt="Иконка профиля">
+                <span class="profile-avatar-ring"></span>
+            </div>
+
+            <div class="profile-identity">
+                <div class="profile-badges">
+                    <span class="profile-status"><%= statusText %></span>
+                    <% if (profileSafe.title && profileSafe.title !== statusText) { %>
+                        <span class="badge"><%= profileSafe.title %></span>
+                    <% } %>
+                    <% if (overviewSafe.isDeveloper) { %>
+                        <span class="badge badge-dev">DEV</span>
+                    <% } %>
+                    <% if (!memberVerified) { %>
+                        <span class="badge">не на сервере</span>
                     <% } %>
                 </div>
+
+                <h1><%= user.username %></h1>
+                <p class="profile-tagline"><%= displayTagline %></p>
+
+                <div class="profile-meta">
+                    <span>ID <b><%= user.id %></b></span>
+                    <span>На сервере с <b><%= fmtDate(overviewSafe.joinedAt) %></b></span>
+                    <span>Последний вход <b><%= fmtDateTime(lastLogin || lastVisitValue) %></b></span>
+                </div>
             </div>
 
-            <!-- ПРАВАЯ КОЛОНКА -->
-            <div class="profile-content">
+            <div class="profile-hero-actions">
+                <button type="button" class="btn-primary" data-open-tab="settings">Настроить</button>
+                <button type="button" class="btn-ghost" onclick="document.getElementById('hk-bg-fab') && document.getElementById('hk-bg-fab').click()">Фон</button>
+            </div>
+        </div>
+    </section>
 
-                <!-- ВКЛАДКА: ИНФОРМАЦИЯ -->
-                <div id="tab-info" class="tab-content">
-                    <h2>📋 Информация</h2>
-                    <div class="info-grid">
-                        <div>
-                            <span>ID</span>
-                            <strong><%= user.id %></strong>
-                        </div>
-                        <div>
-                            <span>Роль</span>
-                            <strong><%= role || 'Пользователь' %></strong>
-                        </div>
-                        <div>
-                            <span>Дата регистрации</span>
-                            <strong><%= new Date(user.createdAt).toLocaleDateString('ru-RU') %></strong>
-                        </div>
-                        <div>
-                            <span>Баланс</span>
-                            <strong><%= balance || 0 %> монет</strong>
-                        </div>
-                        <div>
-                            <span>Сообщений</span>
-                            <strong><%= messages || 0 %></strong>
-                        </div>
-                        <div>
-                            <span>Команд</span>
-                            <strong><%= commands || 0 %></strong>
-                        </div>
+    <div class="profile-wrapper">
+        <aside class="profile-sidebar">
+            <div class="profile-card">
+                <img class="avatar" src="<%= iconSrc %>" alt="Аватар">
+                <h2 class="profile-name"><%= user.username %></h2>
+                <div class="profile-id">🆔 <%= user.id %></div>
+
+                <div class="profile-stats">
+                    <div>
+                        <span class="stat-label">Баланс</span>
+                        <span class="stat-value"><%= balanceSafe || 0 %></span>
+                    </div>
+                    <div>
+                        <span class="stat-label">Сообщения</span>
+                        <span class="stat-value"><%= messagesSafe || 0 %></span>
+                    </div>
+                    <div>
+                        <span class="stat-label">Команды</span>
+                        <span class="stat-value"><%= commandsSafe || 0 %></span>
+                    </div>
+                    <div>
+                        <span class="stat-label">Уровень</span>
+                        <span class="stat-value"><%= level %></span>
                     </div>
                 </div>
 
-               <!-- Вкладка: Инвентарь -->
-<div id="tab-inventory" class="tab-content" style="display: none;">
-    <h2>🎒 Инвентарь</h2>
-    <% if (inventory && inventory.length > 0) { %>
-        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px;">
-            <% inventory.forEach(item => { %>
-                <div style="background: #121218; padding: 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.10); text-align: center;">
-                    <div style="font-size: 2rem;"><%= item.emoji || '🎁' %></div>
-                    <div style="font-weight: 600; margin-top: 4px;"><%= item.name %></div>
-                    <div style="color: #8b8b96; font-size: 0.8rem;"><%= item.price || 0 %> монет</div>
+                <div class="profile-progress" title="<%= progress %>% до следующего уровня">
+                    <span style="width: <%= progress %>%"></span>
                 </div>
-            <% }); %>
+                <p class="profile-progress-note">До следующего уровня: <b><%= 100 - progress %></b> сообщений</p>
+            </div>
+
+            <div class="profile-menu" role="tablist" aria-label="Разделы профиля">
+                <button type="button" class="is-active" data-tab="overview">📋 Обзор</button>
+                <button type="button" data-tab="roles">🏷 Роли</button>
+                <button type="button" data-tab="inventory">🎒 Инвентарь</button>
+                <button type="button" data-tab="settings">⚙️ Настройки</button>
+            </div>
+
+            <div class="profile-quick">
+                <a href="/upload-music" class="btn-ghost">🎵 Загрузить трек</a>
+                <a href="/shop" class="btn-ghost">🛒 Магазин</a>
+                <% if (canAdminSafe) { %>
+                    <a href="/admin" class="btn-ghost">🛡 Админ-панель</a>
+                <% } %>
+            </div>
+        </aside>
+
+        <div class="profile-content">
+            <!-- ОБЗОР -->
+            <section id="tab-overview" class="tab-content card is-active">
+                <div class="profile-section-head">
+                    <div>
+                        <h2>Кто я</h2>
+                        <p>Статус, роли и даты — всё в одном месте.</p>
+                    </div>
+                    <span class="profile-section-code">HIKIGAYA // IDENTITY</span>
+                </div>
+
+                <div class="profile-status-card">
+                    <div class="status-mark"><%= statusText %></div>
+                    <div class="status-sub">
+                        <% if (overviewSafe.isDeveloper) { %>
+                            Полный доступ к панели и настройкам бота.
+                        <% } else if (sitePerms.length) { %>
+                            Права на сайте: <%= sitePerms.join(', ') %>.
+                        <% } else { %>
+                            Обычный участник сервера.
+                        <% } %>
+                    </div>
+                </div>
+
+                <div class="info-grid">
+                    <div class="info-box">
+                        <div class="label">Discord-роль</div>
+                        <div class="value"><%= role || 'Пользователь' %></div>
+                    </div>
+                    <div class="info-box">
+                        <div class="label">Ролей Discord</div>
+                        <div class="value"><%= rolesSafe.length %></div>
+                    </div>
+                    <div class="info-box">
+                        <div class="label">Ролей сайта</div>
+                        <div class="value"><%= siteRolesSafe.length %></div>
+                    </div>
+                    <div class="info-box">
+                        <div class="label">Прав на сайте</div>
+                        <div class="value"><%= sitePerms.length %></div>
+                    </div>
+                </div>
+
+                <h3 class="profile-subhead">Активность</h3>
+                <div class="profile-timeline">
+                    <div class="timeline-item">
+                        <span class="t-label">Аккаунт создан</span>
+                        <span class="t-value"><%= fmtDate(overviewSafe.accountCreatedAt) %></span>
+                    </div>
+                    <div class="timeline-item">
+                        <span class="t-label">Зашёл на сервер</span>
+                        <span class="t-value"><%= fmtDate(overviewSafe.joinedAt) %></span>
+                    </div>
+                    <div class="timeline-item">
+                        <span class="t-label">Первый визит на сайт</span>
+                        <span class="t-value"><%= fmtDateTime(firstVisit) %></span>
+                    </div>
+                    <div class="timeline-item">
+                        <span class="t-label">Прошлый визит</span>
+                        <span class="t-value"><%= fmtRelative(lastVisitValue) %></span>
+                    </div>
+                    <div class="timeline-item">
+                        <span class="t-label">Последний вход</span>
+                        <span class="t-value"><%= fmtDateTime(lastLogin) %></span>
+                    </div>
+                </div>
+
+                <h3 class="profile-subhead">Экономика</h3>
+                <div class="info-grid">
+                    <div class="info-box">
+                        <div class="label">Заработано</div>
+                        <div class="value"><%= totalEarnedSafe || 0 %></div>
+                    </div>
+                    <div class="info-box">
+                        <div class="label">Потрачено</div>
+                        <div class="value"><%= totalSpentSafe || 0 %></div>
+                    </div>
+                    <div class="info-box">
+                        <div class="label">Предметов</div>
+                        <div class="value"><%= inventorySafe.length %></div>
+                    </div>
+                    <div class="info-box">
+                        <div class="label">Сообщений</div>
+                        <div class="value"><%= messagesSafe || 0 %></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- РОЛИ -->
+            <section id="tab-roles" class="tab-content card">
+                <div class="profile-section-head">
+                    <div>
+                        <h2>Роли и права</h2>
+                        <p>Что у тебя есть на сервере и на сайте.</p>
+                    </div>
+                    <span class="profile-section-code">ACCESS // ROLES</span>
+                </div>
+
+                <h3 class="profile-subhead">Роли Discord</h3>
+                <% if (rolesSafe.length) { %>
+                    <div class="role-grid">
+                        <% rolesSafe.forEach(function (roleItem) { %>
+                            <div class="role-pill"<% if (roleItem.color) { %> style="--role-color: <%= roleItem.color %>"<% } %>>
+                                <span class="dot"></span>
+                                <span class="name"><%= roleItem.name %></span>
+                                <span class="pos"><%= roleItem.position %></span>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } else { %>
+                    <p class="profile-empty">Ролей не видно. Бот может не иметь доступа к списку участников.</p>
+                <% } %>
+
+                <h3 class="profile-subhead">Роли сайта</h3>
+                <% if (siteRolesSafe.length) { %>
+                    <div class="profile-chips">
+                        <% siteRolesSafe.forEach(function (siteRole) { %>
+                            <span class="profile-chip">
+                                <b><%= siteRole.name %></b>
+                                <% if (siteRole.permissions.length) { %>
+                                    <em><%= siteRole.permissions.join(' · ') %></em>
+                                <% } %>
+                            </span>
+                        <% }); %>
+                    </div>
+                <% } else { %>
+                    <p class="profile-empty">Личных ролей сайта нет — доступ только по Discord-правам.</p>
+                <% } %>
+
+                <h3 class="profile-subhead">Права</h3>
+                <div class="profile-chips">
+                    <% if (overviewSafe.isDeveloper) { %>
+                        <span class="profile-chip is-strong">Владелец бота</span>
+                    <% } %>
+                    <% sitePerms.forEach(function (permission) { %>
+                        <span class="profile-chip"><%= permission %></span>
+                    <% }); %>
+                    <% discordPerms.forEach(function (permission) { %>
+                        <span class="profile-chip is-dim"><%= permission %></span>
+                    <% }); %>
+                    <% if (!sitePerms.length && !discordPerms.length && !overviewSafe.isDeveloper) { %>
+                        <span class="profile-chip is-dim">Базовые права участника</span>
+                    <% } %>
+                </div>
+            </section>
+
+            <!-- ИНВЕНТАРЬ -->
+            <section id="tab-inventory" class="tab-content card">
+                <div class="profile-section-head">
+                    <div>
+                        <h2>Инвентарь</h2>
+                        <p>Купленные предметы и награды.</p>
+                    </div>
+                    <span class="profile-section-code">STORAGE // ITEMS</span>
+                </div>
+
+                <% if (inventorySafe.length > 0) { %>
+                    <div class="inventory-grid">
+                        <% inventorySafe.forEach(function (item) { %>
+                            <div class="inventory-item">
+                                <div class="item-emoji"><%= item.emoji || '🎁' %></div>
+                                <div class="item-name"><%= item.name %></div>
+                                <div class="item-price"><%= item.price || 0 %> монет</div>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } else { %>
+                    <p class="profile-empty">📭 Пока пусто. Загляни в <a href="/shop">магазин</a>.</p>
+                <% } %>
+            </section>
+
+            <!-- НАСТРОЙКИ -->
+            <section id="tab-settings" class="tab-content card">
+                <div class="profile-section-head">
+                    <div>
+                        <h2>Настройки профиля</h2>
+                        <p>Иконка, баннер, подпись и акцент — только для тебя.</p>
+                    </div>
+                    <span class="profile-section-code">PERSONAL // STYLE</span>
+                </div>
+
+                <div class="pf-bg-card">
+                    <div>
+                        <h3>Фон сайта</h3>
+                        <p>Своя картинка на всех страницах панели. Хранится в облаке.</p>
+                    </div>
+                    <button type="button" class="btn-ghost" onclick="document.getElementById('hk-bg-fab') && document.getElementById('hk-bg-fab').click()">
+                        Настроить фон
+                    </button>
+                </div>
+
+                <form id="profileForm" class="profile-form" enctype="multipart/form-data">
+                    <input type="hidden" name="accent" id="accentInput" value="<%= profileSafe.accent || '' %>">
+
+                    <div class="pf-grid">
+                        <label class="pf-field">
+                            <span>Своя иконка</span>
+                            <input type="file" name="icon" accept="image/*">
+                            <small>Квадратная картинка. Если не задать — будет аватар Discord.</small>
+                        </label>
+                        <label class="pf-field">
+                            <span>Или ссылка на иконку</span>
+                            <input type="url" name="iconUrl" placeholder="https://..." value="<%= (profileSafe.icon && profileSafe.icon.url) || '' %>">
+                            <small>Прямая ссылка на JPG, PNG, WEBP или GIF.</small>
+                        </label>
+                    </div>
+                    <label class="pf-check">
+                        <input type="checkbox" name="removeIcon" value="1">
+                        Убрать свою иконку и вернуть аватар Discord
+                    </label>
+
+                    <div class="pf-grid">
+                        <label class="pf-field">
+                            <span>Баннер профиля</span>
+                            <input type="file" name="banner" accept="image/*">
+                            <small>Широкая картинка для шапки профиля.</small>
+                        </label>
+                        <label class="pf-field">
+                            <span>Или ссылка на баннер</span>
+                            <input type="url" name="bannerUrl" placeholder="https://..." value="<%= (profileSafe.banner && profileSafe.banner.url) || '' %>">
+                            <small>Лучше горизонтальная картинка от 1200 px.</small>
+                        </label>
+                    </div>
+                    <label class="pf-check">
+                        <input type="checkbox" name="removeBanner" value="1">
+                        Убрать баннер профиля
+                    </label>
+
+                    <div class="pf-grid">
+                        <label class="pf-field">
+                            <span>Значок / титул</span>
+                            <input type="text" name="title" maxlength="32" placeholder="Например: Ночной сторож" value="<%= profileSafe.title || '' %>">
+                            <small>Короткая подпись рядом с именем. До 32 символов.</small>
+                        </label>
+                        <label class="pf-field">
+                            <span>Акцентный цвет</span>
+                            <div class="accent-row">
+                                <% accents.forEach(function (entry) { %>
+                                    <button type="button"
+                                            class="accent-dot<%= (profileSafe.accent || '') === entry[0] ? ' is-active' : '' %>"
+                                            style="--dot: <%= entry[0] || '#ffffff' %>"
+                                            data-accent="<%= entry[0] %>"
+                                            title="<%= entry[1] %>"
+                                            aria-label="<%= entry[1] %>"></button>
+                                <% }); %>
+                                <input type="color" id="accentCustom" value="<%= profileSafe.accent || '#ffffff' %>" aria-label="Свой цвет">
+                            </div>
+                            <small>Цвет рамки, статуса и акцентов на страницах.</small>
+                        </label>
+                    </div>
+
+                    <label class="pf-field">
+                        <span>Подпись</span>
+                        <textarea name="tagline" rows="3" maxlength="120" placeholder="Пара слов о себе"><%= profileSafe.tagline || '' %></textarea>
+                        <small>До 120 символов. Показывается под именем в шапке профиля.</small>
+                    </label>
+
+                    <div class="pf-actions">
+                        <button type="submit" class="btn-primary">Сохранить профиль</button>
+                        <span id="profileStatus" class="pf-status" aria-live="polite"></span>
+                    </div>
+                </form>
+
+                <% if (canAdminSafe) { %>
+                    <div class="pf-admin">
+                        <h3>Инструменты</h3>
+                        <p>Быстрые ссылки для тех, у кого есть права.</p>
+                        <div class="pf-admin-links">
+                            <a href="/admin" class="btn-ghost">Админ-панель</a>
+                            <a href="/moderation" class="btn-ghost">Модерация</a>
+                            <a href="/warnings" class="btn-ghost">Предупреждения</a>
+                        </div>
+                    </div>
+                <% } %>
+            </section>
         </div>
-    <% } else { %>
-        <p style="color: #8b8b96;">📭 У тебя пока нет предметов. Зайди в магазин!</p>
-    <% } %>
-</div>
-
-                <!-- Вкладка: Настройки -->
-<div id="tab-settings" class="tab-content" style="display: none;">
-    <h2>⚙️ Настройки</h2>
-
-    <div style="background: #121218; padding: 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.10); margin-bottom: 20px;">
-        <h4>🎨 Оформление</h4>
-        <p style="color: #8b8b96; margin: 6px 0 12px; font-size: 0.9rem;">
-            Поставь свою картинку на фон панели. Она видна только тебе и сохраняется в облаке.
-        </p>
-        <button type="button" class="btn-ghost" onclick="document.getElementById('hk-bg-fab') && document.getElementById('hk-bg-fab').click()">
-            Настроить фон
-        </button>
     </div>
+</main>
 
-    <% if (user && user.id === '629216255873908736') { %>
-        <p style="color: #8b8b96; margin-bottom: 16px;">Управление пользователями (только для разработчика)</p>
-        
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
-            <!-- Мут -->
-            <div style="background: #121218; padding: 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.10);">
-                <h4>🔇 Мут</h4>
-                <form id="muteFormSettings">
-                    <input type="text" id="muteUserSettings" placeholder="ID пользователя" style="width: 100%; padding: 6px; margin-bottom: 8px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 6px; color: #f3f3f6;">
-                    <input type="text" id="muteDurationSettings" placeholder="10m, 1h, 1d" style="width: 100%; padding: 6px; margin-bottom: 8px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 6px; color: #f3f3f6;">
-                    <input type="text" id="muteReasonSettings" placeholder="Причина" style="width: 100%; padding: 6px; margin-bottom: 8px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 6px; color: #f3f3f6;">
-                    <button type="submit" style="background: #e8e8ef; color: #0a0a0c; border: none; padding: 6px 16px; border-radius: 6px; cursor: pointer;">🔇 Замутить</button>
-                </form>
-                <div id="muteResultSettings" style="margin-top: 8px;"></div>
-            </div>
-            
-            <!-- Бан -->
-            <div style="background: #121218; padding: 16px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.10);">
-                <h4>🔨 Бан</h4>
-                <form id="banFormSettings">
-                    <input type="text" id="banUserSettings" placeholder="ID пользователя" style="width: 100%; padding: 6px; margin-bottom: 8px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 6px; color: #f3f3f6;">
-                    <input type="text" id="banReasonSettings" placeholder="Причина" style="width: 100%; padding: 6px; margin-bottom: 8px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 6px; color: #f3f3f6;">
-                    <button type="submit" style="background: #ff5c5c; color: #fff; border: none; padding: 6px 16px; border-radius: 6px; cursor: pointer;">🔨 Забанить</button>
-                </form>
-                <div id="banResultSettings" style="margin-top: 8px;"></div>
-            </div>
-        </div>
-    <% } else { %>
-        <p style="color: #8b8b96;">Настройки профиля будут доступны позже</p>
-    <% } %>
-</div>
-
-    <script>
-        document.querySelectorAll('.profile-menu a[data-tab]').forEach(link => {
-            link.addEventListener('click', function(e) {
-                e.preventDefault();
-                document.querySelectorAll('.profile-menu a').forEach(a => a.classList.remove('active'));
-                this.classList.add('active');
-                document.querySelectorAll('.tab-content').forEach(t => t.style.display = 'none');
-                document.getElementById('tab-' + this.dataset.tab).style.display = 'block';
-            });
-        });
-    </script>
 <script>
-    // Форма мута
-    document.getElementById('muteFormSettings')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const result = document.getElementById('muteResultSettings');
-        result.textContent = '⏳ Отправка...';
-        const data = {
-            userId: document.getElementById('muteUserSettings').value,
-            duration: document.getElementById('muteDurationSettings').value,
-            reason: document.getElementById('muteReasonSettings').value || 'Не указана'
-        };
-        const response = await fetch('/api/admin/mute', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data)
+(function () {
+    var menuButtons = Array.prototype.slice.call(document.querySelectorAll('.profile-menu [data-tab]'));
+    var panels = Array.prototype.slice.call(document.querySelectorAll('.profile-content .tab-content'));
+
+    function openTab(name) {
+        menuButtons.forEach(function (button) {
+            button.classList.toggle('is-active', button.getAttribute('data-tab') === name);
         });
-        const json = await response.json();
-        result.textContent = json.success ? '✅ ' + json.message : '❌ ' + json.error;
+        panels.forEach(function (panel) {
+            panel.classList.toggle('is-active', panel.id === 'tab-' + name);
+        });
+    }
+
+    menuButtons.forEach(function (button) {
+        button.addEventListener('click', function () {
+            openTab(button.getAttribute('data-tab'));
+        });
     });
 
-    // Форма бана
-    document.getElementById('banFormSettings')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const result = document.getElementById('banResultSettings');
-        result.textContent = '⏳ Отправка...';
-        const data = {
-            userId: document.getElementById('banUserSettings').value,
-            reason: document.getElementById('banReasonSettings').value || 'Не указана'
-        };
-        const response = await fetch('/api/admin/ban', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(data)
+    document.querySelectorAll('[data-open-tab]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            openTab(button.getAttribute('data-open-tab'));
+            var panel = document.getElementById('tab-' + button.getAttribute('data-open-tab'));
+            if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
-        const json = await response.json();
-        result.textContent = json.success ? '✅ ' + json.message : '❌ ' + json.error;
     });
+
+    if (window.location.hash === '#settings') openTab('settings');
+
+    var accentInput = document.getElementById('accentInput');
+    var customColor = document.getElementById('accentCustom');
+
+    function selectAccent(value) {
+        if (accentInput) accentInput.value = value || '';
+        document.querySelectorAll('.accent-dot').forEach(function (dot) {
+            dot.classList.toggle('is-active', (dot.getAttribute('data-accent') || '') === (value || ''));
+        });
+        if (customColor && value) customColor.value = value;
+        document.documentElement.style.setProperty('--hk-accent', value || '#ffffff');
+    }
+
+    document.querySelectorAll('.accent-dot').forEach(function (dot) {
+        dot.addEventListener('click', function () {
+            selectAccent(dot.getAttribute('data-accent') || '');
+        });
+    });
+
+    if (customColor) {
+        customColor.addEventListener('input', function () {
+            selectAccent(customColor.value);
+        });
+    }
+
+    var form = document.getElementById('profileForm');
+    var status = document.getElementById('profileStatus');
+
+    if (form) {
+        form.addEventListener('submit', function (event) {
+            event.preventDefault();
+            if (status) status.textContent = 'Сохраняю...';
+
+            fetch('/api/site/profile', { method: 'POST', body: new FormData(form) })
+                .then(function (response) {
+                    return response.json().then(function (data) {
+                        return { ok: response.ok, data: data };
+                    });
+                })
+                .then(function (result) {
+                    if (!result.ok || !result.data.success) {
+                        throw new Error(result.data.error || 'Не удалось сохранить');
+                    }
+                    if (status) status.textContent = 'Готово, обновляю...';
+                    window.location.reload();
+                })
+                .catch(function (error) {
+                    if (status) status.textContent = '❌ ' + error.message;
+                });
+        });
+    }
+})();
 </script>
 </body>
 </html>

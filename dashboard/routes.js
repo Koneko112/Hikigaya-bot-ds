@@ -184,6 +184,95 @@ async function getUserHighestRole(userId, guildId) {
     }
 }
 
+const SITE_PERMISSION_LABELS = {
+    admin: 'Администратор',
+    roles: 'Управление ролями',
+    mute: 'Мут',
+    ban: 'Бан',
+};
+
+const DISCORD_PERMISSION_LABELS = [
+    ['Administrator', 'Администратор Discord'],
+    ['ManageGuild', 'Управление сервером'],
+    ['ManageMessages', 'Управление сообщениями'],
+    ['ModerateMembers', 'Тайм-ауты'],
+    ['KickMembers', 'Кик'],
+    ['BanMembers', 'Бан'],
+];
+
+/**
+ * Всё, что нужно профилю про участника: роли Discord, роли сайта,
+ * права, статус и даты. Любая ошибка Discord не роняет страницу.
+ */
+async function getProfileOverview(userId, guildId) {
+    const result = {
+        member: null,
+        roles: [],
+        siteRoles: [],
+        discordPermissions: [],
+        sitePermissions: [],
+        status: 'Участник',
+        isDeveloper: settings.isAdmin(userId),
+        joinedAt: null,
+        accountCreatedAt: null,
+    };
+
+    const data = loadSiteRoles();
+    const assigned = Array.isArray(data.users[userId]) ? data.users[userId] : [];
+    result.siteRoles = assigned
+        .map((roleId) => data.roles.find((role) => String(role.id) === String(roleId)))
+        .filter(Boolean)
+        .map((role) => ({
+            id: role.id,
+            name: role.name,
+            permissions: (Array.isArray(role.permissions) ? role.permissions : [])
+                .map((permission) => SITE_PERMISSION_LABELS[permission] || permission),
+        }));
+
+    result.sitePermissions = Object.keys(SITE_PERMISSION_LABELS)
+        .filter((permission) => hasPermission(userId, permission))
+        .map((permission) => SITE_PERMISSION_LABELS[permission]);
+
+    if (result.isDeveloper) result.status = 'Владелец';
+    else if (hasPermission(userId, 'admin')) result.status = 'Администратор сайта';
+    else if (hasPermission(userId, 'mute') || hasPermission(userId, 'ban')) result.status = 'Модератор';
+
+    try {
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        if (!guild) return result;
+
+        let member = guild.members.cache.get(userId);
+        if (!member) member = await guild.members.fetch(userId).catch(() => null);
+        if (!member) return result;
+
+        result.member = member;
+        result.joinedAt = member.joinedAt ? member.joinedAt.toISOString() : null;
+        result.accountCreatedAt = member.user?.createdAt ? member.user.createdAt.toISOString() : null;
+
+        result.roles = member.roles.cache
+            .filter((role) => role.id !== guild.id)
+            .sort((a, b) => b.position - a.position)
+            .map((role) => {
+                const color = role.hexColor && role.hexColor !== '#000000' ? role.hexColor : '';
+                return {
+                    id: role.id,
+                    name: role.name,
+                    color,
+                    position: role.position,
+                    hoist: Boolean(role.hoist),
+                };
+            });
+
+        result.discordPermissions = DISCORD_PERMISSION_LABELS
+            .filter(([flag]) => member.permissions.has(flag))
+            .map(([, label]) => label);
+    } catch (error) {
+        console.error('Не удалось прочитать участника для профиля:', error.message);
+    }
+
+    return result;
+}
+
 // ============= РЕФЕРАЛЬНАЯ СИСТЕМА =============
 // Рефералы живут в referralsManager (кэш + атомарная запись).
 
@@ -255,6 +344,9 @@ router.get('/auth/discord/callback',
     },
     (req, res) => {
         siteLog.logLogin(req);
+        if (req.user && req.user.id) {
+            siteSettings.touchProfile(req.user.id, { login: true });
+        }
         res.redirect('/dashboard');
     }
 );
@@ -292,14 +384,20 @@ router.get('/dashboard', isAuthenticated, (req, res) => {
 
 router.get('/profile', isAuthenticated, async (req, res) => {
     try {
-        const userId = req.user.id;
+        const userId = String(req.user.id);
         const balance = economyManager.getUserBalance(userId);
         const userData = economyManager.getUserData(userId);
         const guildId = settings.guildId;
-        const role = await getUserHighestRole(userId, guildId);
+
+        // Прошлый визит запоминаем до того, как отметить текущий.
+        const previousProfile = siteSettings.getProfile(userId);
+        const profile = siteSettings.touchProfile(userId);
+        const overview = await getProfileOverview(userId, guildId);
 
         const userStats = require('../commands/profile').getUserStats(userId);
         const userInventory = economyManager.getInventory(userId);
+        const canAdmin = overview.isDeveloper
+            || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(userId, permission));
 
         res.render('profile', {
             user: req.user,
@@ -308,9 +406,17 @@ router.get('/profile', isAuthenticated, async (req, res) => {
             totalSpent: userData.total_spent || 0,
             messages: userStats.messages || 0,
             commands: userStats.commands || 0,
-            userData: userData,
-            role: role,
-            inventory: userInventory
+            userData,
+            role: overview.roles[0]?.name || 'Пользователь',
+            inventory: userInventory,
+            profile,
+            profileIcon: siteSettings.getProfileImageUrl(userId, 'icon'),
+            profileBanner: siteSettings.getProfileImageUrl(userId, 'banner'),
+            previousVisit: previousProfile.lastSeenAt,
+            firstVisit: profile.firstSeenAt,
+            lastLogin: profile.lastLoginAt,
+            overview,
+            canAdmin,
         });
     } catch (error) {
         console.error('Ошибка профиля:', error);
@@ -642,17 +748,26 @@ const imageStorage = multer.diskStorage({
     }
 });
 
+function imageFileFilter(req, file, cb) {
+    const allowed = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+    const ext = path.extname(file.originalname).toLowerCase();
+    if (/^image\//.test(file.mimetype) && allowed.includes(ext)) {
+        cb(null, true);
+    } else {
+        cb(new Error('Нужна картинка JPG, PNG, WEBP или GIF'), false);
+    }
+}
+
 const imageUpload = multer({
     storage: imageStorage,
-    fileFilter: (req, file, cb) => {
-        const allowed = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
-        const ext = path.extname(file.originalname).toLowerCase();
-        if (/^image\//.test(file.mimetype) && allowed.includes(ext)) {
-            cb(null, true);
-        } else {
-            cb(new Error('Нужна картинка JPG, PNG, WEBP или GIF'), false);
-        }
-    },
+    fileFilter: imageFileFilter,
+    limits: { fileSize: 12 * 1024 * 1024 }
+});
+
+// Иконка и баннер профиля приходят двумя файлами в одной форме.
+const profileUpload = multer({
+    storage: imageStorage,
+    fileFilter: imageFileFilter,
     limits: { fileSize: 12 * 1024 * 1024 }
 });
 
@@ -806,6 +921,141 @@ router.post('/admin/site/background', requireSuperAdminApi, (req, res) => {
 
 router.post('/admin/site/background/remove', requireSuperAdminApi, (req, res) => {
     removeBackground(res, { kind: 'global' });
+});
+
+// ============= ЛИЧНЫЙ ПРОФИЛЬ: ИКОНКА, БАННЕР, АКЦЕНТ =============
+
+/** Отдаём картинку профиля из облака или с диска. */
+router.get('/site/profile-image/:userId/:kind', async (req, res) => {
+    const userId = String(req.params.userId || '');
+    const kind = req.params.kind;
+    if (!/^\d{10,25}$/.test(userId) || (kind !== 'icon' && kind !== 'banner')) {
+        return res.status(404).end();
+    }
+
+    const image = siteSettings.getProfile(userId)[kind];
+    if (!image || !siteSettings.hasImage(image)) return res.status(404).end();
+
+    try {
+        if (image.fileKey && cloud.enabled && cloud.isReady()) {
+            const buffer = await cloud.downloadSiteAsset(image.fileKey);
+            const ext = path.extname(image.fileKey).toLowerCase();
+            res.set('Content-Type', IMAGE_TYPES[ext] || 'application/octet-stream');
+            res.set('Cache-Control', 'public, max-age=86400');
+            return res.send(buffer);
+        }
+
+        if (image.filePath) {
+            const local = resolveUploadPath(image.filePath);
+            if (local && fs.existsSync(local)) {
+                res.set('Cache-Control', 'public, max-age=86400');
+                return res.sendFile(local);
+            }
+        }
+    } catch (error) {
+        console.error('Не удалось отдать картинку профиля:', error.message);
+    }
+
+    return res.status(404).end();
+});
+
+function removeProfileAsset(previous) {
+    if (!previous) return;
+    if (previous.fileKey && cloud.enabled && cloud.isReady()) {
+        cloud.deleteSiteAsset(previous.fileKey);
+    }
+    if (previous.filePath) {
+        const local = resolveUploadPath(previous.filePath);
+        if (local && fs.existsSync(local)) {
+            try { fs.unlinkSync(local); } catch {}
+        }
+    }
+}
+
+async function storeProfileImage(req, file, userId, kind) {
+    const safeName = `${kind}-${file.filename}`;
+    const key = `_site/profile/u${userId}-${safeName}`;
+
+    if (cloud.enabled && cloud.isReady()) {
+        await cloud.uploadSiteAsset(file.path, key);
+        try { fs.unlinkSync(file.path); } catch {}
+        return { fileKey: key, filePath: '', url: '' };
+    }
+
+    return { fileKey: '', filePath: toStoredPath(file.path), url: '' };
+}
+
+function profilePayload(userId) {
+    const profile = siteSettings.getProfile(userId);
+    return {
+        title: profile.title,
+        tagline: profile.tagline,
+        accent: profile.accent,
+        icon: siteSettings.getProfileImageUrl(userId, 'icon'),
+        banner: siteSettings.getProfileImageUrl(userId, 'banner'),
+    };
+}
+
+async function saveProfile(req, res) {
+    const userId = String(req.user.id);
+    const current = siteSettings.getProfile(userId);
+    const body = req.body || {};
+    const files = req.files || {};
+    const patch = {};
+
+    if (body.title !== undefined) patch.title = body.title;
+    if (body.tagline !== undefined) patch.tagline = body.tagline;
+    if (body.accent !== undefined) patch.accent = body.accent;
+
+    try {
+        for (const kind of ['icon', 'banner']) {
+            const file = Array.isArray(files[kind]) ? files[kind][0] : null;
+            const removeFlag = body[`remove${kind === 'icon' ? 'Icon' : 'Banner'}`];
+            const removing = removeFlag === '1' || removeFlag === 'on' || removeFlag === true;
+            const url = String(body[`${kind}Url`] || '').trim();
+
+            if (file) {
+                patch[kind] = await storeProfileImage(req, file, userId, kind);
+            } else if (url) {
+                if (!/^https?:\/\//i.test(url)) {
+                    return res.status(400).json({
+                        success: false,
+                        error: 'Ссылка на картинку должна начинаться с http:// или https://',
+                    });
+                }
+                patch[kind] = { url, fileKey: '', filePath: '' };
+            } else if (removing) {
+                patch[kind] = { url: '', fileKey: '', filePath: '' };
+            }
+        }
+
+        const next = siteSettings.setProfile(userId, patch);
+
+        for (const kind of Object.keys(patch)) {
+            if (kind !== 'icon' && kind !== 'banner') continue;
+            const before = current[kind];
+            const after = next[kind];
+            const changed = before.fileKey !== after.fileKey || before.filePath !== after.filePath;
+            if (changed) removeProfileAsset(before);
+        }
+
+        return res.json({ success: true, profile: profilePayload(userId) });
+    } catch (error) {
+        console.error('Не удалось сохранить профиль:', error);
+        return res.status(500).json({ success: false, error: 'Не удалось сохранить профиль' });
+    }
+}
+
+router.post('/api/site/profile', requireUserApi, (req, res) => {
+    profileUpload.fields([
+        { name: 'icon', maxCount: 1 },
+        { name: 'banner', maxCount: 1 },
+    ])(req, res, async (uploadError) => {
+        if (uploadError) {
+            return res.status(400).json({ success: false, error: uploadError.message });
+        }
+        return saveProfile(req, res);
+    });
 });
 
 // ============= ПОЛУЧЕНИЕ РОЛЕЙ С DISCORD =============

@@ -211,6 +211,9 @@ app.use((req, res, next) => {
     res.locals.navUser = req.user || null;
     res.locals.currentPath = req.path || '';
     res.locals.canAdmin = isPanelAdmin(req.user && req.user.id);
+    res.locals.navIconUrl = req.user
+        ? siteSettings.getProfileImageUrl(req.user.id, 'icon')
+        : '';
     next();
 });
 
@@ -228,6 +231,7 @@ app.use((req, res, next) => {
                     user: userId || null,
                     background: siteSettings.getEffectiveBackground(userId),
                     personal: userId ? siteSettings.getUserBackground(userId) : null,
+                    profile: userId ? siteSettings.getProfile(userId) : null,
                 });
                 if (chrome) body = body.replace('</body>', `${chrome}\n</body>`);
             }

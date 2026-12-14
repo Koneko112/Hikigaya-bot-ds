@@ -49,6 +49,9 @@ const ACTION_LABELS = [
     [/^\/api\/admin\/remove-role-purchase$/, 'Снял платную роль'],
     [/^\/admin\/site\/background$/, 'Поставил общий фон сайта'],
     [/^\/admin\/site\/background\/remove$/, 'Убрал общий фон сайта'],
+    [/^\/api\/site\/profile$/, 'Обновил оформление профиля'],
+    [/^\/api\/site\/background$/, 'Поставил личный фон сайта'],
+    [/^\/api\/site\/background\/remove$/, 'Убрал личный фон сайта'],
 ];
 
 const seen = new Map();
@@ -148,7 +151,7 @@ function describeBody(body) {
     const keys = [
         'userId', 'targetId', 'amount', 'roleId', 'roleName', 'name',
         'prefix', 'duration', 'days', 'reason', 'permission', 'planId',
-        'channelId', 'channelName',
+        'channelId', 'channelName', 'tagline', 'accent',
     ];
 
     const parts = [];
@@ -208,6 +211,7 @@ function trackAdminAction(req, res) {
 
     res.on('finish', () => {
         const ok = res.statusCode < 400;
+        const personal = req.path.startsWith('/api/site/');
         const details = describeBody(req.body);
         const fields = [
             { name: 'Кто', value: userLabel(req.user), inline: false },
@@ -218,8 +222,9 @@ function trackAdminAction(req, res) {
         ];
         if (details) fields.push({ name: 'Детали', value: details.slice(0, 1024), inline: false });
 
+        const actionArea = personal ? 'на сайте' : 'в админке';
         send({
-            title: ok ? '⚙️ Действие в админке' : '⚠️ Неудачное действие в админке',
+            title: ok ? `⚙️ Действие ${actionArea}` : `⚠️ Неудачное действие ${actionArea}`,
             color: ok ? COLORS.silver : COLORS.danger,
             fields,
         });

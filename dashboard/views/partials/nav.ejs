@@ -8,11 +8,12 @@
         if (href === '/') return pathSafe === '/';
         return pathSafe === href || pathSafe.indexOf(href + '/') === 0;
     };
-    var avatar = navUserSafe
+    var customIcon = (typeof navIconUrl !== 'undefined' && navIconUrl) ? navIconUrl : '';
+    var avatar = customIcon || (navUserSafe
         ? (navUserSafe.avatar
             ? 'https://cdn.discordapp.com/avatars/' + navUserSafe.id + '/' + navUserSafe.avatar + '.png?size=64'
             : 'https://cdn.discordapp.com/embed/avatars/0.png')
-        : '';
+        : '');
 %>
 <nav class="navbar">
     <div class="nav-container">

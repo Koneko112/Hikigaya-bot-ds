@@ -20,7 +20,7 @@
                     <button type="button" class="btn-ghost" onclick="document.getElementById('hk-bg-fab') && document.getElementById('hk-bg-fab').click()">Сменить фон</button>
                 </div>
             </div>
-            <img class="dash-avatar" src="<%= user.avatar ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128` : 'https://cdn.discordapp.com/embed/avatars/0.png' %>" alt="">
+            <img class="dash-avatar" src="<%= (typeof navIconUrl !== 'undefined' && navIconUrl) ? navIconUrl : (user.avatar ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128` : 'https://cdn.discordapp.com/embed/avatars/0.png') %>" alt="">
         </section>
 
         <section class="stats-grid" aria-label="Статистика">
