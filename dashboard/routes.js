@@ -141,8 +141,13 @@ async function getCachedMembers(guildId) {
         await guild.members.fetch();
         const members = guild.members.cache.map(m => ({
             id: m.id,
-            username: m.user.username,
-            avatar: m.user.displayAvatarURL(),
+            username: m.user?.username || '',
+            globalName: m.user?.globalName || '',
+            nickname: m.nickname || '',
+            displayName: m.displayName || m.nickname || m.user?.globalName || m.user?.username || 'Пользователь',
+            avatar: typeof m.user?.displayAvatarURL === 'function'
+                ? m.user.displayAvatarURL({ size: 64, extension: 'png' })
+                : (m.user?.avatar ? `https://cdn.discordapp.com/avatars/${m.user.id}/${m.user.avatar}.png?size=64` : 'https://cdn.discordapp.com/embed/avatars/0.png'),
             joinedAt: m.joinedAt,
             roles: m.roles.cache.map(r => r.name).join(', ')
         }));
@@ -784,10 +789,20 @@ router.get('/admin/users', isAdmin, async (req, res) => {
         if (!id) continue;
         seen.add(id);
         const eco = balanceById.get(id) || {};
-        const name = member.nickname || member.user?.globalName || member.user?.username || 'Пользователь';
-        const username = member.user?.username || '';
-        const avatar = member.user?.displayAvatarURL?.({ size: 64, extension: 'png' })
-            || (member.user?.avatar ? `https://cdn.discordapp.com/avatars/${id}/${member.user.avatar}.png?size=64` : 'https://cdn.discordapp.com/embed/avatars/0.png');
+        const name = member.displayName
+            || member.nickname
+            || member.user?.globalName
+            || member.globalName
+            || member.user?.username
+            || member.username
+            || 'Пользователь';
+        const username = member.user?.username || member.username || '';
+        const avatar = (typeof member.user?.displayAvatarURL === 'function'
+                ? member.user.displayAvatarURL({ size: 64, extension: 'png' })
+                : null)
+            || member.avatar
+            || (member.user?.avatar ? `https://cdn.discordapp.com/avatars/${id}/${member.user.avatar}.png?size=64` : null)
+            || 'https://cdn.discordapp.com/embed/avatars/0.png';
         users.push({
             id,
             balance: Number(eco.balance || 0),
