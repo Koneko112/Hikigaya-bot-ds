@@ -201,49 +201,153 @@
             <% } %>
         </div>
 
-        <!-- ===== РОЛИ ===== -->
-        <h2 class="section-title">🎭 Роли <small>Выбери свою уникальную роль</small></h2>
+                <!-- ===== ЛИЧНАЯ РОЛЬ ===== -->
+        <h2 class="section-title">✨ Личная роль <small>Свой цвет и название — 500 000 / 30 дней</small></h2>
         <div class="roles-grid">
-            <% if (roles && roles.length > 0) { %>
-                <% roles.forEach(role => { %>
-                    <div class="role-card" style="border: 2px solid <%= role.color || 'rgba(255,255,255,0.10)' %>;">
-                        <div class="accent" style="background: <%= role.color || '#e8e8f0' %>;"></div>
-                        
-                        <div class="icon-wrap" style="background: <%= role.color || '#e8e8f0' %>20; border: 2px solid <%= role.color || '#e8e8f0' %>40;">
-                            🎭
-                        </div>
-                        
-                        <h4><%= role.name %></h4>
-                        
-                        <div class="color-row">
-                            <span>Цвет:</span>
-                            <span class="color-dot" style="background: <%= role.color || '#b9b9c6' %>;"></span>
-                            <span style="color: <%= role.color || '#b9b9c6' %>; font-weight: 500; font-size: 0.85rem;"><%= role.color || 'Белый' %></span>
-                        </div>
-                        
-                        <div class="price">
-                            <%= role.price %> <small>монет</small>
-                        </div>
+            <div class="role-card personal-card" style="border: 2px solid <%= personal ? ('#' + Number(personal.color || 0).toString(16).padStart(6,'0')) : 'rgba(255,255,255,0.18)' %>;">
+                <div class="accent" style="background: <%= personal ? ('#' + Number(personal.color || 0).toString(16).padStart(6,'0')) : '#e8e8f0' %>;"></div>
+                <div class="icon-wrap" style="background: rgba(255,255,255,0.06); border: 2px solid rgba(255,255,255,0.12);">✨</div>
+                <h4><%= personal ? personal.name : 'Твоя личная роль' %></h4>
+                <div class="color-row">
+                    <span>Цвет:</span>
+                    <span class="color-dot" style="background: <%= personal ? ('#' + Number(personal.color || 0).toString(16).padStart(6,'0')) : '#e8e8f0' %>;"></span>
+                    <span style="color:#cfcfd8; font-size:0.85rem;"><%= personal ? ('до ' + new Date(personal.expiresAt).toLocaleDateString('ru-RU')) : '30 дней' %></span>
+                </div>
+                <div class="price"><%= (cosmeticPersonalPrice || 500000).toLocaleString('ru-RU') %> <small>монет</small></div>
 
-                        <% if (userRoles && userRoles.includes(role.id)) { %>
-                            <div class="owned-badge">✅ Уже есть</div>
-                        <% } else { %>
-                            <form method="POST" action="/api/shop/buy-role" style="background: none; padding: 0; border: none; margin: 0;">
-                                <input type="hidden" name="roleId" value="<%= role.id %>">
-                                <button type="submit" class="btn-buy" 
-                                    style="background: <%= balance < role.price ? 'rgba(255,255,255,0.07)' : 'linear-gradient(180deg, #ffffff, #c9c9d4)' %>;
-                                           color: <%= balance < role.price ? '#8b8b96' : '#09090b' %>;"
-                                    <%= balance < role.price ? 'disabled' : '' %>>
-                                    <%= balance < role.price ? '❌ Не хватает' : '✅ Купить роль' %>
-                                </button>
-                            </form>
+                <form id="personalRoleForm" style="background:none;padding:0;border:none;margin:0;text-align:left;">
+                    <label style="display:block;color:#8b8b96;font-size:0.78rem;margin-bottom:6px;">Название роли</label>
+                    <input id="personalRoleName" name="name" maxlength="24" placeholder="Например: Котик" value="<%= personal ? String(personal.name).replace(/^✦\s*/,'') : '' %>"
+                        style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.12);background:#0a0a0d;color:#f3f3f6;margin-bottom:10px;">
+                    <label style="display:block;color:#8b8b96;font-size:0.78rem;margin-bottom:6px;">Цвет</label>
+                    <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;">
+                        <input id="personalRoleColor" name="color" type="color" value="<%= personal ? ('#' + Number(personal.color || 0).toString(16).padStart(6,'0')) : '#9bd1ff' %>" style="width:52px;height:40px;border:none;background:transparent;padding:0;cursor:pointer;">
+                        <span id="personalRoleColorText" style="color:#cfcfd8;font-size:0.85rem;"><%= personal ? ('#' + Number(personal.color || 0).toString(16).padStart(6,'0')) : '#9bd1ff' %></span>
+                    </div>
+                    <button type="submit" class="btn-buy" style="background: linear-gradient(180deg, #ffffff, #c9c9d4); color:#09090b;">
+                        <%= personal ? '🔁 Продлить / обновить' : '✅ Купить личную роль' %>
+                    </button>
+                    <div id="personalRoleMsg" style="margin-top:10px;font-size:0.8rem;color:#8b8b96;min-height:18px;"></div>
+                </form>
+            </div>
+        </div>
+
+        <!-- ===== КОСМЕТИЧЕСКИЕ РОЛИ ===== -->
+        <h2 class="section-title">🎭 Магазинные роли <small>Косметика на 30 дней, можно иметь несколько</small></h2>
+        <div class="roles-grid">
+            <% if (cosmeticPlans && cosmeticPlans.length > 0) { %>
+                <% cosmeticPlans.forEach(plan => { const owned = !!plan.purchase; const color = ('#' + Number(plan.color || 0).toString(16).padStart(6,'0')); %>
+                    <div class="role-card" style="border: 2px solid <%= color %>;">
+                        <div class="accent" style="background: <%= color %>;"></div>
+                        <div class="icon-wrap" style="background: <%= color %>20; border: 2px solid <%= color %>40;"><%= plan.emoji %></div>
+                        <h4><%= plan.name %></h4>
+                        <p style="color:#8b8b96;font-size:0.82rem;min-height:36px;margin:0 0 8px;"><%= plan.desc %></p>
+                        <div class="color-row">
+                            <span>Срок:</span>
+                            <span style="color:#cfcfd8;font-size:0.85rem;">30 дней</span>
+                        </div>
+                        <div class="price"><%= Number(plan.price).toLocaleString('ru-RU') %> <small>монет</small></div>
+
+                        <% if (owned) { %>
+                            <div class="owned-badge">✅ Активна до <%= new Date(plan.purchase.expiresAt).toLocaleDateString('ru-RU') %></div>
                         <% } %>
+                        <button class="btn-buy cosmetic-buy-btn" data-plan-id="<%= plan.id %>"
+                            style="background: <%= balance < plan.price ? 'rgba(255,255,255,0.07)' : 'linear-gradient(180deg, #ffffff, #c9c9d4)' %>;
+                                   color: <%= balance < plan.price ? '#8b8b96' : '#09090b' %>;"
+                            <%= balance < plan.price ? 'disabled' : '' %>>
+                            <%= balance < plan.price ? '❌ Не хватает' : (owned ? '🔁 Продлить' : '✅ Купить роль') %>
+                        </button>
                     </div>
                 <% }); %>
             <% } else { %>
-                <p class="empty-state">📭 Ролей пока нет в магазине</p>
+                <p class="empty-state">📭 Ролей пока нет</p>
             <% } %>
         </div>
+
+        <% if (roles && roles.length > 0) { %>
+        <h2 class="section-title">🎁 Другие роли <small>Разовые роли из магазина</small></h2>
+        <div class="roles-grid">
+            <% roles.forEach(role => { %>
+                <div class="role-card" style="border: 2px solid <%= role.color || 'rgba(255,255,255,0.10)' %>;">
+                    <div class="accent" style="background: <%= role.color || '#e8e8f0' %>;"></div>
+                    <div class="icon-wrap" style="background: <%= role.color || '#e8e8f0' %>20; border: 2px solid <%= role.color || '#e8e8f0' %>40;">🎭</div>
+                    <h4><%= role.name %></h4>
+                    <div class="color-row">
+                        <span>Цвет:</span>
+                        <span class="color-dot" style="background: <%= role.color || '#b9b9c6' %>;"></span>
+                        <span style="color: <%= role.color || '#b9b9c6' %>; font-weight: 500; font-size: 0.85rem;"><%= role.color || 'Белый' %></span>
+                    </div>
+                    <div class="price"><%= role.price %> <small>монет</small></div>
+                    <% if (userRoles && userRoles.includes(role.id)) { %>
+                        <div class="owned-badge">✅ Уже есть</div>
+                    <% } else { %>
+                        <form method="POST" action="/api/shop/buy-role" style="background: none; padding: 0; border: none; margin: 0;">
+                            <input type="hidden" name="roleId" value="<%= role.id %>">
+                            <button type="submit" class="btn-buy" 
+                                style="background: <%= balance < role.price ? 'rgba(255,255,255,0.07)' : 'linear-gradient(180deg, #ffffff, #c9c9d4)' %>;
+                                       color: <%= balance < role.price ? '#8b8b96' : '#09090b' %>;"
+                                <%= balance < role.price ? 'disabled' : '' %>>
+                                <%= balance < role.price ? '❌ Не хватает' : '✅ Купить роль' %>
+                            </button>
+                        </form>
+                    <% } %>
+                </div>
+            <% }); %>
+        </div>
+        <% } %>
     </div>
+
+    <script>
+    (function(){
+      const msg = (el, text, ok) => { if(!el) return; el.textContent = text; el.style.color = ok ? '#d8ffe9' : '#ffb3b3'; };
+      const color = document.getElementById('personalRoleColor');
+      const colorText = document.getElementById('personalRoleColorText');
+      if (color && colorText) color.addEventListener('input', () => colorText.textContent = color.value);
+
+      const form = document.getElementById('personalRoleForm');
+      if (form) form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const out = document.getElementById('personalRoleMsg');
+        msg(out, 'Сохраняем...', true);
+        try {
+          const res = await fetch('/api/shop/buy-personal-role', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: document.getElementById('personalRoleName').value,
+              color: document.getElementById('personalRoleColor').value
+            })
+          });
+          const data = await res.json();
+          msg(out, data.message || data.error || 'Готово', !!data.success);
+          if (data.success) setTimeout(() => location.reload(), 900);
+        } catch (err) { msg(out, 'Ошибка сети', false); }
+      });
+
+      document.querySelectorAll('.cosmetic-buy-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (btn.disabled) return;
+          const planId = btn.dataset.planId;
+          btn.disabled = true;
+          const old = btn.textContent;
+          btn.textContent = '...';
+          try {
+            const res = await fetch('/api/shop/buy-cosmetic-role', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ planId })
+            });
+            const data = await res.json();
+            alert(data.message || data.error || 'Готово');
+            if (data.success) location.reload();
+            else { btn.disabled = false; btn.textContent = old; }
+          } catch (e) {
+            alert('Ошибка сети');
+            btn.disabled = false; btn.textContent = old;
+          }
+        });
+      });
+    })();
+    </script>
 </body>
 </html>

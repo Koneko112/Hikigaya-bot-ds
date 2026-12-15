@@ -19,6 +19,7 @@ const siteSettings = require('./config/siteSettings');
 const { buildSiteChrome } = require('./utils/siteChrome');
 const { flushAll } = require('./utils/jsonStore');
 const paidRoles = require('./config/paidRolesManager');
+const cosmeticRoles = require('./config/cosmeticRolesManager');
 
 if (ffmpeg) process.env.FFMPEG_PATH = ffmpeg;
 console.log('📦 FFmpeg path:', ffmpeg || 'не найден');
@@ -307,6 +308,39 @@ setInterval(async () => {
             console.log(`🔴 Истекла платная роль у ${userId} (${role ? role.name : purchase.roleId})`);
         } catch (error) {
             console.error(`Ошибка снятия платной роли у ${userId}:`, error.message);
+        }
+    }
+}, 60_000).unref();
+
+// ===== АВТОСНЯТИЕ КОСМЕТИЧЕСКИХ/ЛИЧНЫХ РОЛЕЙ =====
+setInterval(async () => {
+    const expired = cosmeticRoles.getExpired();
+    if (expired.length === 0) return;
+
+    const guild = client.guilds.cache.get(settings.guildId);
+    if (!guild) return;
+
+    for (const item of expired) {
+        try {
+            const member = await guild.members.fetch(item.userId).catch(() => null);
+            const role = item.purchase?.roleId
+                ? (guild.roles.cache.get(item.purchase.roleId) || await guild.roles.fetch(item.purchase.roleId).catch(() => null))
+                : null;
+
+            if (member && role) {
+                await member.roles.remove(role, 'Срок косметической роли истёк').catch(() => {});
+            }
+
+            // Личную роль удаляем с сервера, если она больше никому не нужна.
+            if (item.kind === 'personal' && role) {
+                await role.delete('Срок личной роли истёк').catch(() => {});
+            }
+
+            if (item.kind === 'personal') cosmeticRoles.removePersonal(item.userId);
+            else cosmeticRoles.removePurchase(item.userId, item.purchase.planId);
+            console.log(`🔴 Истекла косметическая роль у ${item.userId} (${role ? role.name : item.purchase?.roleId || 'personal'})`);
+        } catch (error) {
+            console.error(`Ошибка снятия косметической роли у ${item.userId}:`, error.message);
         }
     }
 }, 60_000).unref();
