@@ -822,7 +822,7 @@ table tr:hover td,
     border-radius: 50%;
     border: 1px solid var(--line-strong);
     object-fit: cover;
-    filter: grayscale(1) contrast(1.08);
+    filter: saturate(1.02) contrast(1.02);
     box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.035), 0 14px 34px rgba(0, 0, 0, 0.5);
 }
 
@@ -991,7 +991,7 @@ table tr:hover td,
     object-fit: cover;
     border: 1px solid var(--hk-accent-line);
     background: #0b0b0f;
-    filter: grayscale(1) contrast(1.06);
+    filter: saturate(1.04) contrast(1.02);
     box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.025), 0 18px 46px rgba(0, 0, 0, 0.55);
 }
 
@@ -1779,7 +1779,7 @@ table tr:hover td,
     border-radius: 13px;
     background: #0b0b0f;
     object-fit: cover;
-    filter: grayscale(1) contrast(1.05);
+    filter: saturate(1.03) contrast(1.02);
 }
 
 .member-presence {
