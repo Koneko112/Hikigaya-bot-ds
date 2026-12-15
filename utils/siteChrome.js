@@ -90,6 +90,54 @@ function accentStyle(profile) {
 </style>`;
 }
 
+function winterChrome() {
+    return `
+<div id="hk-snow" class="hk-snow" aria-hidden="true"></div>
+<button id="hk-snow-toggle" class="hk-fab hk-fab-snow" type="button" title="Снег вкл/выкл" aria-label="Снег вкл/выкл">❄</button>
+<script>
+(function () {
+    var root = document.getElementById('hk-snow');
+    var toggle = document.getElementById('hk-snow-toggle');
+    if (!root || !toggle) return;
+
+    var key = 'hikigaya-snow';
+    var enabled = localStorage.getItem(key);
+    if (enabled === null) enabled = '1';
+
+    function setState(on) {
+        root.classList.toggle('is-off', !on);
+        toggle.classList.toggle('is-off', !on);
+        toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+        localStorage.setItem(key, on ? '1' : '0');
+    }
+
+    toggle.addEventListener('click', function () { setState(root.classList.contains('is-off')); });
+    setState(enabled === '1');
+
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    var count = Math.min(42, Math.max(18, Math.floor(window.innerWidth / 28)));
+    for (var i = 0; i < count; i++) {
+        var flake = document.createElement('span');
+        var size = 2 + Math.random() * 3.5;
+        var left = Math.random() * 100;
+        var duration = 10 + Math.random() * 14;
+        var delay = -Math.random() * duration;
+        var drift = (Math.random() * 40 - 20).toFixed(1);
+        flake.className = 'hk-snowflake';
+        flake.style.left = left + 'vw';
+        flake.style.width = size.toFixed(2) + 'px';
+        flake.style.height = size.toFixed(2) + 'px';
+        flake.style.opacity = (0.25 + Math.random() * 0.55).toFixed(2);
+        flake.style.animationDuration = duration.toFixed(2) + 's';
+        flake.style.animationDelay = delay.toFixed(2) + 's';
+        flake.style.setProperty('--drift', drift + 'px');
+        root.appendChild(flake);
+    }
+})();
+</script>`;
+}
+
 function settingsChrome({ isAdmin, background, personal }) {
     const overlayPercent = Math.round(clampOverlay(background && background.overlay) * 100);
     const currentUrl = escapeHtml(personal && personal.url ? personal.url : '');
@@ -223,6 +271,7 @@ function settingsChrome({ isAdmin, background, personal }) {
 function buildSiteChrome({ isAdmin, user, background, personal, profile }) {
     let html = backgroundStyle(background);
     html += accentStyle(profile);
+    html += winterChrome();
     if (user) html += settingsChrome({ isAdmin, background, personal });
     return html;
 }

@@ -1,6 +1,7 @@
 const { EmbedBuilder } = require('discord.js');
 const economyManager = require('../config/economyManager');
 const configManager = require('../config/configManager');
+const winter = require('../config/winterManager');
 
 function formatMs(ms) {
     const totalMinutes = Math.ceil(ms / 60_000);
@@ -20,6 +21,9 @@ module.exports = {
         const amount = Number(config.economy?.dailyAmount) || 100;
 
         const result = economyManager.claimDaily(userId, amount);
+        if (result.ok) {
+            try { winter.bump(userId, 'daily', 1); } catch (e) { console.error('[winter] daily bump:', e.message); }
+        }
 
         if (!result.ok) {
             const embed = new EmbedBuilder()
@@ -33,7 +37,7 @@ module.exports = {
             .setColor(0xd8ffe9)
             .setTitle('🎁 Ежедневный бонус!')
             .setDescription(`Ты получил **${result.amount}** монет!\nТекущий баланс: **${result.balance}** монет.`)
-            .setFooter({ text: 'Следующий бонус через 24 часа' });
+            .setFooter({ text: 'Следующий бонус через 24 часа · ❄️ Зимний квест: !nw' });
 
         await message.reply({ embeds: [embed] });
     },

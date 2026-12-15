@@ -3119,3 +3119,87 @@ a.feature-card {
 a.feature-card:hover {
     color: var(--white);
 }
+
+
+/* ===== WINTER 2026 ===== */
+.winter-hero {
+    position: relative;
+    overflow: hidden;
+}
+.winter-banner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 18px;
+    padding: 12px 14px;
+    border: 1px solid rgba(155, 209, 255, 0.28);
+    border-radius: 12px;
+    background: linear-gradient(90deg, rgba(155, 209, 255, 0.12), rgba(255,255,255,0.02) 60%);
+}
+.winter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: 1px solid rgba(155, 209, 255, 0.4);
+    border-radius: 999px;
+    background: rgba(155, 209, 255, 0.1);
+    color: #dff2ff;
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.winter-note {
+    color: var(--text-soft);
+    font-size: 0.84rem;
+    line-height: 1.5;
+}
+.winter-note b { color: #f3fbff; }
+
+.hk-snow {
+    position: fixed;
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+    overflow: hidden;
+}
+.hk-snow.is-off { display: none; }
+.hk-snowflake {
+    position: absolute;
+    top: -12px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #ffffff, rgba(210, 235, 255, 0.75));
+    box-shadow: 0 0 8px rgba(180, 220, 255, 0.45);
+    animation-name: hk-snow-fall;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+    will-change: transform;
+}
+@keyframes hk-snow-fall {
+    0% { transform: translate3d(0, -10vh, 0); }
+    100% { transform: translate3d(var(--drift, 12px), 110vh, 0); }
+}
+
+.hk-fab-snow {
+    right: 74px;
+    background: rgba(155, 209, 255, 0.08);
+    border-color: rgba(155, 209, 255, 0.28);
+    color: #dff2ff;
+}
+.hk-fab-snow:hover {
+    background: rgba(155, 209, 255, 0.16);
+    border-color: rgba(155, 209, 255, 0.55);
+    color: #ffffff;
+}
+.hk-fab-snow.is-off {
+    opacity: 0.55;
+    filter: grayscale(1);
+}
+
+@media (max-width: 640px) {
+    .hk-fab-snow { right: 68px; }
+    .winter-banner { align-items: flex-start; }
+}

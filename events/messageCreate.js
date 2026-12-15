@@ -41,6 +41,14 @@ module.exports = {
             console.error('Ошибка обновления статистики:', error.message);
         }
 
+        // Зимний квест: считаем сообщения (только не-команды).
+        try {
+            const winter = require('../config/winterManager');
+            if (!message.content.startsWith(getPrefix())) winter.bump(message.author.id, 'messages', 1);
+        } catch (error) {
+            console.error('[winter] message bump:', error.message);
+        }
+
         // Автомодерация: спам, капс, ссылки, инвайты и т.д.
         // Если сообщение нарушило правило — оно уже удалено и наказание выдано.
         try {

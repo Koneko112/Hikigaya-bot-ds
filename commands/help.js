@@ -13,6 +13,7 @@ const PLAYER_CATEGORIES = [
     { title: '🎮 Развлечения', names: ['slots', 'dice'] },
     { title: '🛒 Магазин', names: ['shop', 'buy'] },
     { title: '👤 Профиль', names: ['profile', 'role-status', 'команда'] },
+    { title: '❄️ Зима 2026', names: ['nw'] },
     { title: '🎵 Музыка', names: ['play', 'queue', 'nowplaying', 'skip', 'pause', 'resume', 'volume', 'stop'] },
     { title: 'ℹ️ Информация', names: ['help', 'ping'] },
 ];
@@ -35,6 +36,7 @@ const USAGE = {
     buy: '!buy <id>',
     profile: '!profile [@user]',
     'role-status': '!role-status',
+    nw: '!nw',
     'команда': '!команда',
     play: '!play [название | без названия — все]',
     queue: '!queue',

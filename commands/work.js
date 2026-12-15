@@ -1,6 +1,7 @@
 const { EmbedBuilder } = require('discord.js');
 const economyManager = require('../config/economyManager');
 const configManager = require('../config/configManager');
+const winter = require('../config/winterManager');
 
 const WORK_COOLDOWN = 10 * 60 * 1000;
 
@@ -35,6 +36,10 @@ module.exports = {
             cooldownMs: WORK_COOLDOWN,
         });
 
+        if (result.ok) {
+            try { winter.bump(message.author.id, 'works', 1); } catch (e) { console.error('[winter] work bump:', e.message); }
+        }
+
         if (!result.ok) {
             return message.reply(`⏳ Ты уже работал! Отдохни ещё **${formatMs(result.msLeft)}**.`);
         }
@@ -45,7 +50,7 @@ module.exports = {
             .setDescription(`${workMessages[Math.floor(Math.random() * workMessages.length)]}.\n\n` +
                 `💰 Заработано: **+${result.amount}** монет\n` +
                 `👛 Баланс: **${result.balance}** монет`)
-            .setFooter({ text: 'Следующая работа через 10 минут' });
+            .setFooter({ text: 'Следующая работа через 10 минут · ❄️ Зимний квест: !nw' });
 
         await message.reply({ embeds: [embed] });
     },
