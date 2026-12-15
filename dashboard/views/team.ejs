@@ -1,200 +1,85 @@
 <!DOCTYPE html>
-<html>
+<html lang="ru">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Команда сервера</title>
     <link rel="stylesheet" href="/styles.css">
     <style>
-        .team-container {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 20px;
-        }
-        .team-header {
-            text-align: center;
-            margin-bottom: 40px;
-        }
-        .team-header h1 {
-            font-size: 2.5rem;
-            background: linear-gradient(135deg, #e8e8f0, #d7d7e2);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-        .team-header p {
-            color: #8b8b96;
-        }
-        .team-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 20px;
-        }
-        .team-card {
-            background: #0f0f13;
-            border-radius: 16px;
-            border: 1px solid rgba(255,255,255,0.10);
-            padding: 20px;
-            transition: 0.3s;
-            position: relative;
-            overflow: hidden;
-        }
-        .team-card:hover {
-            border-color: #e8e8f0;
-            transform: translateY(-4px);
-            box-shadow: 0 8px 30px rgba(255,255,255,0.07);
-        }
-        .team-card .role-header {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            margin-bottom: 12px;
-            border-bottom: 1px solid rgba(255,255,255,0.10);
-            padding-bottom: 12px;
-        }
-        .team-card .role-header .icon {
-            font-size: 2rem;
-            width: 48px;
-            height: 48px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: rgba(255,255,255,0.07);
-            border-radius: 12px;
-        }
-        .team-card .role-header .title {
-            font-size: 1.1rem;
-            font-weight: 700;
-            color: #f3f3f6;
-        }
-        .team-card .role-header .badge {
-            margin-left: auto;
-            font-size: 0.65rem;
-            padding: 2px 12px;
-            border-radius: 12px;
-            background: rgba(255,255,255,0.10);
-            color: #e8e8f0;
-        }
-        .team-card .description {
-            color: #8b8b96;
-            font-size: 0.85rem;
-            margin-bottom: 16px;
-        }
-        .team-card .member-item {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            padding: 8px 12px;
-            background: #060608;
-            border-radius: 8px;
-            border: 1px solid rgba(255,255,255,0.10);
-            margin-bottom: 8px;
-        }
-        .team-card .member-item .avatar {
-            width: 36px;
-            height: 36px;
-            border-radius: 50%;
-            border: 2px solid rgba(255,255,255,0.10);
-        }
-        .team-card .member-item .info {
-            display: flex;
-            flex-direction: column;
-        }
-        .team-card .member-item .name {
-            font-weight: 600;
-            font-size: 0.9rem;
-        }
-        .team-card .member-item .role-name {
-            color: #8b8b96;
-            font-size: 0.7rem;
-        }
-        .team-card .member-item .mention {
-            color: #e8e8f0;
-            font-size: 0.65rem;
-            font-family: monospace;
-        }
-        .team-card .vacancy {
-            text-align: center;
-            padding: 16px;
-            background: rgba(255, 107, 107, 0.05);
-            border-radius: 8px;
-            border: 1px dashed rgba(255, 107, 107, 0.2);
-            color: #8b8b96;
-        }
-        .team-card .vacancy .emoji {
-            font-size: 1.5rem;
-            display: block;
-            margin-bottom: 4px;
-        }
-        .team-card .vacancy .hint {
-            font-size: 0.8rem;
-            color: #6b6b76;
-        }
-        .team-footer {
-            text-align: center;
-            margin-top: 40px;
-            color: #6b6b76;
-            font-size: 0.85rem;
-        }
-        .back-link {
-            color: #8b8b96;
-            text-decoration: none;
-            font-size: 0.9rem;
-        }
-        .back-link:hover {
-            color: #f3f3f6;
-        }
-        @media (max-width: 600px) {
-            .team-grid {
-                grid-template-columns: 1fr;
-            }
-        }
+        .team-wrap { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .team-hero { margin-bottom: 26px; display:flex; justify-content:space-between; gap:16px; align-items:flex-end; flex-wrap:wrap; }
+        .team-hero h1 { margin: 0 0 8px; font-size: 2.2rem; }
+        .team-hero p { margin: 0; color: #8b8b96; }
+        .team-note { color:#8b8b96; font-size:0.85rem; background:rgba(255,255,255,0.04); border:1px solid rgba(255,255,255,0.08); padding:10px 12px; border-radius:10px; }
+        .team-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+        .team-card { background:#0f0f13; border:1px solid rgba(255,255,255,0.10); border-radius:16px; padding:18px; }
+        .team-card-head { display:flex; align-items:center; gap:12px; margin-bottom:10px; padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,0.08); }
+        .team-icon { width:44px; height:44px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:1.4rem; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); }
+        .team-role-name { font-size:1.05rem; font-weight:700; color:#f3f3f6; }
+        .team-count { margin-left:auto; font-size:0.72rem; color:#d7d7df; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.08); padding:4px 10px; border-radius:999px; white-space:nowrap; }
+        .team-desc { color:#8b8b96; font-size:0.86rem; margin: 0 0 14px; min-height: 20px; }
+        .team-members { display:flex; flex-direction:column; gap:10px; }
+        .member { display:flex; align-items:center; gap:12px; padding:10px 12px; background:#09090c; border:1px solid rgba(255,255,255,0.08); border-radius:10px; }
+        .member-avatar { width:42px; height:42px; border-radius:12px; object-fit:cover; background:#15151a; border:1px solid rgba(255,255,255,0.1); flex-shrink:0; }
+        .member-meta { min-width:0; }
+        .member-name { font-weight:700; color:#f3f3f6; line-height:1.2; word-break:break-word; }
+        .member-sub { margin-top:4px; color:#8b8b96; font-size:0.74rem; display:flex; gap:8px; flex-wrap:wrap; }
+        .member-role { color:#d9d9e2; }
+        .member-empty { padding:16px; border-radius:10px; border:1px dashed rgba(255,255,255,0.12); color:#8b8b96; background:rgba(255,255,255,0.02); font-size:0.86rem; }
+        .back-link { color:#8b8b96; text-decoration:none; }
+        .back-link:hover { color:#f3f3f6; }
+        @media (max-width: 600px) { .team-hero h1 { font-size: 1.8rem; } }
     </style>
 </head>
 <body>
     <%- include('partials/nav') %>
 
-    <div class="container">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
+    <div class="container team-wrap">
+        <div class="team-hero">
             <div>
-                <h1 class="gradient-text">👥 Команда сервера</h1>
-                <p style="color: #8b8b96;">Люди, которые делают этот сервер лучше</p>
+                <h1 class="gradient-text">Команда сервера</h1>
+                <p>Люди, которые держат порядок и развивают Hikigaya.</p>
             </div>
             <a href="/dashboard" class="back-link">← Назад</a>
         </div>
 
-        <div class="team-grid">
-            <% order.forEach(function(key) { %>
-                <% var role = team[key]; %>
-                <% if (!role) return; %>
-                <div class="team-card">
-                    <div class="role-header">
-                        <div class="icon"><%= role.icon || '👤' %></div>
-                        <div class="title"><%= role.name %></div>
-                        <span class="badge"><%= role.members ? role.members.length : 0 %> чел.</span>
-                    </div>
-                    <div class="description"><%= role.description || 'Нет описания' %></div>
+        <div class="team-note" style="margin-bottom:18px;">
+            Состав подхватывается по ролям Discord. Если у человека есть нужная роль на сервере — он появится здесь.
+        </div>
 
-                    <% if (role.members && role.members.length > 0) { %>
-                        <% role.members.forEach(function(member) { %>
-                            <div class="member-item">
-                                <img class="avatar" src="<%= member.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png' %>" alt="<%= member.username %>">
-                                <div class="info">
-                                    <span class="name"><%= member.username || member.id %></span>
-                                    <span class="role-name"><%= member.role || 'Участник' %></span>
+        <div class="team-grid">
+            <% (order || []).forEach(function(key) { %>
+                <% const role = (team && team[key]) ? team[key] : null; %>
+                <% if (!role) return; %>
+                <% const members = Array.isArray(role.members) ? role.members : []; %>
+                <div class="team-card">
+                    <div class="team-card-head">
+                        <div class="team-icon"><%= role.icon || '•' %></div>
+                        <div class="team-role-name"><%= role.name || key %></div>
+                        <div class="team-count"><%= members.length %> чел.</div>
+                    </div>
+                    <p class="team-desc"><%= role.description || '' %></p>
+
+                    <% if (members.length > 0) { %>
+                        <div class="team-members">
+                            <% members.forEach(function(member) { %>
+                                <div class="member">
+                                    <img class="member-avatar" src="<%= member.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png' %>" alt="" loading="lazy">
+                                    <div class="member-meta">
+                                        <div class="member-name"><%= member.displayName || member.username || member.id %></div>
+                                        <div class="member-sub">
+                                            <span class="member-role"><%= member.role || role.name %></span>
+                                            <% if (member.username) { %><span>@<%= member.username %></span><% } %>
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
-                        <% }); %>
-                    <% } else { %>
-                        <div class="vacancy">
-                            <span class="emoji">📢</span>
-                            <div>Ищем кандидата!</div>
-                            <div class="hint">Напиши администратору, чтобы присоединиться</div>
+                            <% }); %>
                         </div>
+                    <% } else { %>
+                        <div class="member-empty">Пока никого нет с этой ролью.</div>
                     <% } %>
                 </div>
             <% }); %>
-        </div>
-
-        <div class="team-footer">
-            💡 Если хочешь присоединиться к команде — напиши <strong>Администратору стаффа</strong>
         </div>
     </div>
 </body>

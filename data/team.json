@@ -1,49 +1,70 @@
 {
     "roles": {
-        "administrator": {
-            "icon": "👑",
-            "name": "Администратор",
-            "description": "Занимаются развитием и продвижением сервера.",
-            "members": [
-                { "id": "1091889146265604117", "role": "Администратор сервера" }
-            ]
-        },
-        "staff_admin": {
-            "icon": "⚜️",
-            "name": "Администратор стаффа",
-            "description": "Управление командой, развитие и продвижение.",
-            "members": [
-                { "id": "629216255873908736", "role": "Администратор стаффа" }
-            ]
-        },
         "developer": {
             "icon": "💻",
             "name": "Разработчик",
-            "description": "Создатели бота, техническая поддержка.",
-            "members": []
+            "description": "Создаёт и развивает бота и сайт.",
+            "discordRoleNames": [
+                "Разработчик",
+                "Developer",
+                "Dev"
+            ],
+            "members": [
+                {
+                    "id": "1091889146265604117",
+                    "role": "Разработчик / владелец"
+                }
+            ]
         },
-        "curator": {
-            "icon": "⚔️",
-            "name": "Куратор",
-            "description": "Руководят и развивают свои ветки.",
+        "staff_admin": {
+            "icon": "🛡️",
+            "name": "Админ стафа",
+            "description": "Управляет стафом и помогает с администрацией.",
+            "discordRoleNames": [
+                "Админ стафа",
+                "Staff Admin",
+                "Admin Staff"
+            ],
+            "members": [
+                {
+                    "id": "629216255873908736",
+                    "role": "Админ стафа",
+                    "name": "Endymoon1"
+                }
+            ]
+        },
+        "administrator": {
+            "icon": "👑",
+            "name": "Администратор",
+            "description": "Следит за порядком и управлением сервера.",
+            "discordRoleNames": [
+                "Администратор",
+                "Administrator",
+                "Admin"
+            ],
             "members": []
         },
         "moderator": {
             "icon": "🔨",
             "name": "Модератор",
-            "description": "Следят за порядком на сервере.",
-            "members": []
-        },
-        "designer": {
-            "icon": "🎨",
-            "name": "Дизайнер",
-            "description": "Дизайнеры сервера.",
+            "description": "Следит за чатом и порядком на сервере.",
+            "discordRoleNames": [
+                "Модератор",
+                "Moderator",
+                "Mod"
+            ],
             "members": []
         },
         "support": {
-            "icon": "🍁",
+            "icon": "🎧",
             "name": "Саппорт",
-            "description": "Помощь участникам.",
+            "description": "Помогает участникам и отвечает на вопросы.",
+            "discordRoleNames": [
+                "Саппорт",
+                "Support",
+                "Хелпер",
+                "Helper"
+            ],
             "members": []
         }
     }

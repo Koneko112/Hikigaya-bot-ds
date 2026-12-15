@@ -1766,31 +1766,83 @@ router.get('/team', isAuthenticated, async (req, res) => {
     const teamData = readJson(teamFile, { roles: {} });
     if (!teamData.roles || typeof teamData.roles !== 'object') teamData.roles = {};
 
-    // Получаем данные пользователей из Discord
-    const guildId = settings.guildId;
-    const guild = global.discordClient?.guilds.cache.get(guildId);
+    const guild = global.discordClient?.guilds.cache.get(settings.guildId) || null;
+    const members = guild ? await getCachedMembers(guild.id).catch(() => []) : [];
+    const memberById = new Map(members.map((m) => [String(m.id), m]));
 
-    for (const roleData of Object.values(teamData.roles)) {
-        for (const member of roleData.members || []) {
-            if (member.id && guild) {
-                try {
-                    const user = await guild.members.fetch(member.id);
-                    member.avatar = user.user.displayAvatarURL();
-                    member.username = user.user.username;
-                } catch {
-                    member.avatar = 'https://cdn.discordapp.com/embed/avatars/0.png';
-                    member.username = member.id;
+    const order = ['developer', 'staff_admin', 'administrator', 'moderator', 'support']
+        .filter((key) => teamData.roles[key]);
+    for (const key of Object.keys(teamData.roles)) {
+        if (!order.includes(key)) order.push(key);
+    }
+
+    const usedIds = new Set();
+
+    for (const key of order) {
+        const roleData = teamData.roles[key] || {};
+        const fixed = Array.isArray(roleData.members) ? roleData.members : [];
+        roleData.members = [];
+
+        // Фиксированные участники (владелец/ручные назначения)
+        for (const member of fixed) {
+            const id = String(member.id || '').trim();
+            if (!id) continue;
+            usedIds.add(id);
+            const gm = memberById.get(id);
+            const username = gm?.username || member.name || member.username || id;
+            const displayName = gm?.displayName || member.name || member.username || ('Пользователь ' + id.slice(-4));
+            const avatar = gm?.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png';
+            roleData.members.push({
+                id,
+                username,
+                displayName,
+                avatar,
+                role: member.role || roleData.name || 'Участник',
+                source: 'manual',
+            });
+        }
+
+        // Автоподбор по Discord-ролям
+        const wanted = new Set((roleData.discordRoleNames || []).map((n) => String(n).toLowerCase().trim()).filter(Boolean));
+        if (wanted.size > 0 && guild) {
+            const discordRoles = guild.roles.cache.filter((r) => wanted.has(String(r.name).toLowerCase().trim()));
+            for (const role of discordRoles.values()) {
+                for (const gm of role.members.values()) {
+                    const id = String(gm.id);
+                    if (usedIds.has(id) || gm.user?.bot) continue;
+                    usedIds.add(id);
+                    const cached = memberById.get(id);
+                    roleData.members.push({
+                        id,
+                        username: gm.user?.username || cached?.username || id,
+                        displayName: gm.displayName || gm.user?.globalName || gm.user?.username || cached?.displayName || ('Пользователь ' + id.slice(-4)),
+                        avatar: typeof gm.user?.displayAvatarURL === 'function'
+                            ? gm.user.displayAvatarURL({ size: 128, extension: 'png' })
+                            : (cached?.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png'),
+                        role: role.name,
+                        source: 'discord',
+                    });
                 }
             }
         }
+
+        // Уникализация и сортировка
+        const seen = new Set();
+        roleData.members = roleData.members.filter((m) => {
+            const id = String(m.id);
+            if (seen.has(id)) return false;
+            seen.add(id);
+            return true;
+        }).sort((a, b) => String(a.displayName || a.username).localeCompare(String(b.displayName || b.username), 'ru'));
     }
 
-    res.render('team', { 
-        user: req.user, 
+    res.render('team', {
+        user: req.user,
         team: teamData.roles,
-        order: ['staff_admin', 'administrator', 'developer', 'curator', 'moderator', 'designer', 'support']
+        order,
     });
 });
+
 // ====== СТРАНИЦА ВЕРИФИКАЦИИ ======
 router.get('/verify-page', (req, res) => {
     res.sendFile(path.join(__dirname, '..', 'verify-site', 'index.html'));
