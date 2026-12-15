@@ -11,7 +11,7 @@ const { COLORS, brand } = require('../utils/embeds');
 const PLAYER_CATEGORIES = [
     { title: '💰 Экономика', names: ['баланс', 'daily', 'work', 'transfer', 'top'] },
     { title: '🎮 Развлечения', names: ['slots', 'dice'] },
-    { title: '🛒 Магазин', names: ['shop', 'buy'] },
+    { title: '🛒 Магазин', names: ['shop', 'buy', 'role-status'] },
     { title: '👤 Профиль', names: ['profile', 'role-status', 'команда'] },
     { title: '❄️ Зима 2026', names: ['nw'] },
     { title: '🎵 Музыка', names: ['play', 'queue', 'nowplaying', 'skip', 'pause', 'resume', 'volume', 'stop'] },
