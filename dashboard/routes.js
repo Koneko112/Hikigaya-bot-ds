@@ -767,8 +767,58 @@ router.get('/admin', isAdmin, (req, res) => {
     res.render('admin/dashboard', { user: req.user, stats: { totalUsers: users.length, totalBalance } });
 });
 
-router.get('/admin/users', isAdmin, (req, res) => {
-    const users = economyManager.getAllUsers();
+router.get('/admin/users', isAdmin, async (req, res) => {
+    const rows = economyManager.getAllUsers();
+    const balanceById = new Map(rows.map((u) => [String(u.id), u]));
+    const guild = global.discordClient?.guilds.cache.get(settings.guildId) || null;
+    let members = [];
+    if (guild) {
+        try { members = await getCachedMembers(guild.id); } catch (e) { members = []; }
+    }
+
+    const seen = new Set();
+    const users = [];
+
+    for (const member of members) {
+        const id = String(member.user?.id || member.id);
+        if (!id) continue;
+        seen.add(id);
+        const eco = balanceById.get(id) || {};
+        const name = member.nickname || member.user?.globalName || member.user?.username || 'Пользователь';
+        const username = member.user?.username || '';
+        const avatar = member.user?.displayAvatarURL?.({ size: 64, extension: 'png' })
+            || (member.user?.avatar ? `https://cdn.discordapp.com/avatars/${id}/${member.user.avatar}.png?size=64` : 'https://cdn.discordapp.com/embed/avatars/0.png');
+        users.push({
+            id,
+            balance: Number(eco.balance || 0),
+            name,
+            username,
+            avatar,
+            inGuild: true,
+        });
+    }
+
+    // Пользователи, которых нет на сервере, но есть в экономике.
+    for (const row of rows) {
+        const id = String(row.id);
+        if (seen.has(id)) continue;
+        users.push({
+            id,
+            balance: Number(row.balance || 0),
+            name: 'Пользователь ' + id.slice(-4),
+            username: '',
+            avatar: 'https://cdn.discordapp.com/embed/avatars/0.png',
+            inGuild: false,
+        });
+    }
+
+    users.sort((a, b) => {
+        if (a.inGuild !== b.inGuild) return a.inGuild ? -1 : 1;
+        const byBalance = (b.balance || 0) - (a.balance || 0);
+        if (byBalance !== 0) return byBalance;
+        return a.name.localeCompare(b.name, 'ru');
+    });
+
     res.render('admin/users', { user: req.user, users });
 });
 
@@ -1401,27 +1451,27 @@ router.get('/api/guild-roles', isAdmin, async (req, res) => {
 router.post('/api/admin/economy/add', isSuperAdmin, (req, res) => {
     const amount = Number.parseInt(req.body.amount, 10);
     const userId = String(req.body.userId || '').trim();
-    if (!/^\d{5,25}$/.test(userId) || !Number.isFinite(amount) || amount === 0) {
-        return res.status(400).json({ success: false, error: 'Укажите корректные userId и amount' });
+    if (!/^\d{5,25}$/.test(userId) || !Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({ success: false, error: 'Укажите корректный ID и сумму (больше 0)' });
     }
-    if (Math.abs(amount) > 1_000_000_000) {
+    if (amount > 1000000000) {
         return res.status(400).json({ success: false, error: 'Слишком большая сумма' });
     }
-    economyManager.addBalance(userId, amount);
-    res.json({ success: true, balance: economyManager.getUserBalance(userId) });
+    const balance = economyManager.addBalance(userId, amount);
+    res.json({ success: true, balance, userId, amount });
 });
 
 router.post('/api/admin/economy/remove', isSuperAdmin, (req, res) => {
     const amount = Number.parseInt(req.body.amount, 10);
     const userId = String(req.body.userId || '').trim();
     if (!/^\d{5,25}$/.test(userId) || !Number.isFinite(amount) || amount <= 0) {
-        return res.status(400).json({ success: false, error: 'Укажите корректные userId и amount' });
+        return res.status(400).json({ success: false, error: 'Укажите корректный ID и сумму (больше 0)' });
     }
-    if (amount > 1_000_000_000) {
+    if (amount > 1000000000) {
         return res.status(400).json({ success: false, error: 'Слишком большая сумма' });
     }
-    economyManager.addBalance(userId, -amount);
-    res.json({ success: true, balance: economyManager.getUserBalance(userId) });
+    const balance = economyManager.addBalance(userId, -amount);
+    res.json({ success: true, balance, userId, amount });
 });
 
 router.post('/api/admin/youtube/add', isSuperAdmin, (req, res) => {

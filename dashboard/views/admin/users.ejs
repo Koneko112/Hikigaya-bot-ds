@@ -3,6 +3,39 @@
 <head>
     <title>Управление пользователями</title>
     <link rel="stylesheet" href="/styles.css">
+    <style>
+        .users-wrap { margin-top: 16px; }
+        .users-toolbar { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin: 14px 0 18px; }
+        .users-search { flex:1; min-width:240px; padding:12px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.12); background:#0a0a0d; color:#f3f3f6; }
+        .users-count { color:#8b8b96; font-size:0.85rem; white-space:nowrap; }
+        .users-table { width:100%; border-collapse:collapse; background:#0f0f13; border-radius:16px; overflow:hidden; border:1px solid rgba(255,255,255,0.10); }
+        .users-table th { padding:12px 14px; text-align:left; background:rgba(255,255,255,0.055); color:#8b8b96; font-size:0.76rem; letter-spacing:.6px; text-transform:uppercase; }
+        .users-table td { padding:12px 14px; border-bottom:1px solid rgba(255,255,255,0.08); vertical-align:middle; }
+        .users-table tr:hover td { background: rgba(255,255,255,0.02); }
+        .user-cell { display:flex; align-items:center; gap:12px; min-width:240px; }
+        .user-avatar { width:38px; height:38px; border-radius:10px; object-fit:cover; border:1px solid rgba(255,255,255,0.12); background:#0a0a0d; }
+        .user-name { font-weight:600; color:#f3f3f6; line-height:1.2; }
+        .user-sub { color:#8b8b96; font-size:0.74rem; margin-top:3px; word-break:break-word; }
+        .balance-pill { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:999px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); font-weight:700; }
+        .money-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+        .money-input { width:120px; padding:9px 10px; background:#060608; border:1px solid rgba(255,255,255,0.10); color:#f3f3f6; border-radius:8px; }
+        .money-btn { border:none; padding:9px 12px; border-radius:8px; cursor:pointer; font-weight:700; min-width:40px; }
+        .money-btn.plus { background:linear-gradient(180deg,#ffffff,#d8ffe9); color:#09090b; }
+        .money-btn.minus { background:rgba(255,92,92,0.14); color:#ffb3b3; border:1px solid rgba(255,92,92,0.28); }
+        .money-quick { display:flex; gap:6px; flex-wrap:wrap; }
+        .quick-btn { padding:7px 9px; border-radius:8px; border:1px solid rgba(255,255,255,0.1); background:rgba(255,255,255,0.04); color:#d7d7df; cursor:pointer; font-size:0.74rem; }
+        .quick-btn:hover { background:rgba(255,255,255,0.08); }
+        .row-msg { min-width:120px; font-size:0.74rem; color:#8b8b96; }
+        .row-msg.ok { color:#bff0cd; }
+        .row-msg.err { color:#ffb3b3; }
+        .muted-id { color:#6f6f7a; font-size:0.72rem; font-family: Consolas, monospace; }
+        @media (max-width: 980px) {
+            .users-table, .users-table tbody, .users-table tr, .users-table td { display:block; width:100%; }
+            .users-table thead { display:none; }
+            .users-table tr { border-bottom:1px solid rgba(255,255,255,0.08); padding:8px 0; }
+            .users-table td { border:none; padding:8px 14px; }
+        }
+    </style>
 </head>
 <body>
     <%- include('../partials/nav') %>
@@ -10,40 +43,131 @@
         <h1>👥 Управление пользователями</h1>
         <p><a href="/admin" style="color: #8b8b96;">← Назад</a></p>
 
-        <div style="overflow-x: auto; margin-top: 16px;">
-            <table style="width: 100%; border-collapse: collapse; background: #0f0f13; border-radius: 16px; overflow: hidden; border: 1px solid rgba(255,255,255,0.10);">
-                <thead>
-                    <tr>
-                        <th style="padding: 12px 16px; text-align: left; background: rgba(255,255,255,0.055); color: #8b8b96;">ID</th>
-                        <th style="padding: 12px 16px; text-align: left; background: rgba(255,255,255,0.055); color: #8b8b96;">Баланс</th>
-                        <th style="padding: 12px 16px; text-align: left; background: rgba(255,255,255,0.055); color: #8b8b96;">Действия</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <% users.forEach(u => { %>
+        <div class="users-wrap">
+            <div class="users-toolbar">
+                <input id="usersSearch" class="users-search" type="search" placeholder="Поиск по нику, username или ID..." autocomplete="off">
+                <div class="users-count">Показано: <span id="usersCount"><%= users.length %></span> / <%= users.length %></div>
+            </div>
+
+            <div style="overflow-x:auto;">
+                <table class="users-table">
+                    <thead>
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.10);"><code><%= u.id %></code></td>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.10);"><strong><%= u.balance %></strong></td>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.10);">
-                                <form method="POST" action="/api/admin/economy/add" style="display: inline;">
-                                    <input type="hidden" name="userId" value="<%= u.id %>">
-                                    <input type="number" name="amount" placeholder="+" style="width: 60px; padding: 4px 8px; background: #060608; border: 1px solid rgba(255,255,255,0.10); color: #f3f3f6; border-radius: 4px;">
-                                    <button type="submit" style="background: linear-gradient(180deg, #ffffff, #d8ffe9); color: #09090b; border: none; padding: 4px 12px; border-radius: 4px; cursor: pointer;">+</button>
-                                </form>
-                                <form method="POST" action="/api/admin/economy/remove" style="display: inline;">
-                                    <input type="hidden" name="userId" value="<%= u.id %>">
-                                    <input type="number" name="amount" placeholder="-" style="width: 60px; padding: 4px 8px; background: #060608; border: 1px solid rgba(255,255,255,0.10); color: #f3f3f6; border-radius: 4px;">
-                                    <button type="submit" style="background: #ff5c5c; color: #fff; border: none; padding: 4px 12px; border-radius: 4px; cursor: pointer;">−</button>
-                                </form>
-                            </td>
+                            <th>Пользователь</th>
+                            <th>Баланс</th>
+                            <th>Выдать / снять</th>
+                            <th>Статус</th>
                         </tr>
-                    <% }); %>
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody id="usersBody">
+                        <% users.forEach(u => { %>
+                            <tr class="user-row" data-search="<%= ((u.name||'') + ' ' + (u.username||'') + ' ' + u.id).toLowerCase() %>">
+                                <td>
+                                    <div class="user-cell">
+                                        <img class="user-avatar" src="<%= u.avatar %>" alt="" loading="lazy">
+                                        <div>
+                                            <div class="user-name"><%= u.name %></div>
+                                            <div class="user-sub">
+                                                <%= u.username ? '@' + u.username : (u.inGuild ? 'на сервере' : 'нет на сервере') %>
+                                                · <span class="muted-id"><%= u.id %></span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="balance-pill">💰 <span class="balance-value" data-user-id="<%= u.id %>"><%= Number(u.balance || 0).toLocaleString('ru-RU') %></span></span>
+                                </td>
+                                <td>
+                                    <div class="money-form" data-user-id="<%= u.id %>">
+                                        <input class="money-input" type="number" min="1" step="1" placeholder="Сумма">
+                                        <button type="button" class="money-btn plus" data-action="add">+</button>
+                                        <button type="button" class="money-btn minus" data-action="remove">−</button>
+                                        <div class="money-quick">
+                                            <button type="button" class="quick-btn" data-quick="1000">+1k</button>
+                                            <button type="button" class="quick-btn" data-quick="10000">+10k</button>
+                                            <button type="button" class="quick-btn" data-quick="100000">+100k</button>
+                                        </div>
+                                    </div>
+                                </td>
+                                <td><div class="row-msg" id="msg-<%= u.id %>"></div></td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
         </div>
     </div>
-    <footer class="footer">
-        © <%= new Date().getFullYear() %> HIKIGAYA // SYSTEM
-    </footer>
+
+    <script>
+    (function () {
+        const search = document.getElementById('usersSearch');
+        const rows = Array.from(document.querySelectorAll('.user-row'));
+        const count = document.getElementById('usersCount');
+
+        function applyFilter() {
+            const q = String(search.value || '').trim().toLowerCase();
+            let visible = 0;
+            rows.forEach((row) => {
+                const ok = !q || (row.dataset.search || '').includes(q);
+                row.style.display = ok ? '' : 'none';
+                if (ok) visible++;
+            });
+            count.textContent = String(visible);
+        }
+        if (search) search.addEventListener('input', applyFilter);
+
+        function setMsg(userId, text, ok) {
+            const el = document.getElementById('msg-' + userId);
+            if (!el) return;
+            el.textContent = text;
+            el.className = 'row-msg ' + (ok ? 'ok' : 'err');
+            setTimeout(() => { if (el.textContent === text) { el.textContent = ''; el.className = 'row-msg'; } }, 2500);
+        }
+
+        function setBalance(userId, value) {
+            const el = document.querySelector('.balance-value[data-user-id="' + CSS.escape(userId) + '"]');
+            if (el) el.textContent = Number(value || 0).toLocaleString('ru-RU');
+        }
+
+        async function send(userId, action, amount) {
+            const res = await fetch('/api/admin/economy/' + action, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({ userId, amount })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) throw new Error(data.error || 'Ошибка');
+            return data;
+        }
+
+        document.querySelectorAll('.money-form').forEach((form) => {
+            const userId = form.dataset.userId;
+            const input = form.querySelector('.money-input');
+
+            async function run(action, amount) {
+                const n = Number(amount);
+                if (!Number.isFinite(n) || n <= 0) return setMsg(userId, 'Укажи сумму', false);
+                try {
+                    const data = await send(userId, action, n);
+                    setBalance(userId, data.balance);
+                    setMsg(userId, (action === 'add' ? '+' : '-') + n.toLocaleString('ru-RU') + ' ✓', true);
+                    if (action === 'add' || action === 'remove') input.value = '';
+                } catch (e) {
+                    setMsg(userId, e.message || 'Ошибка', false);
+                }
+            }
+
+            form.querySelectorAll('[data-action]').forEach((btn) => {
+                btn.addEventListener('click', () => run(btn.dataset.action, input.value));
+            });
+            form.querySelectorAll('[data-quick]').forEach((btn) => {
+                btn.addEventListener('click', () => run('add', btn.dataset.quick));
+            });
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') { e.preventDefault(); run('add', input.value); }
+            });
+        });
+    })();
+    </script>
 </body>
 </html>
