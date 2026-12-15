@@ -127,645 +127,46 @@ let membersCache = {
 
 async function getCachedMembers(guildId) {
     const now = Date.now();
-    if (membersCache.data && (now - membersCache.timestamp) < membersCache.ttl) {
+    if (Array.isArray(membersCache.data) && membersCache.data.length > 0 && (now - membersCache.timestamp) < membersCache.ttl) {
         return membersCache.data;
     }
-    
+
     try {
         const client = global.discordClient;
-        if (!client) return [];
-        
-        const guild = client.guilds.cache.get(guildId);
-        if (!guild) return [];
-        
+        if (!client) return membersCache.data || [];
+
+        let guild = client.guilds.cache.get(guildId);
+        if (!guild) guild = await client.guilds.fetch(guildId).catch(() => null);
+        if (!guild) return membersCache.data || [];
+
         await guild.members.fetch();
-        const members = guild.members.cache.map(m => ({
-            id: m.id,
-            username: m.user?.username || '',
-            globalName: m.user?.globalName || '',
-            nickname: m.nickname || '',
-            displayName: m.displayName || m.nickname || m.user?.globalName || m.user?.username || 'Пользователь',
-            avatar: typeof m.user?.displayAvatarURL === 'function'
-                ? m.user.displayAvatarURL({ size: 64, extension: 'png' })
-                : (m.user?.avatar ? `https://cdn.discordapp.com/avatars/${m.user.id}/${m.user.avatar}.png?size=64` : 'https://cdn.discordapp.com/embed/avatars/0.png'),
-            joinedAt: m.joinedAt,
-            roles: m.roles.cache.map(r => r.name).join(', ')
-        }));
-        
-        membersCache.data = members;
-        membersCache.timestamp = now;
-        return members;
+        const members = guild.members.cache
+            .filter((m) => !m.user?.bot)
+            .map((m) => ({
+                id: String(m.id),
+                username: m.user?.username || '',
+                globalName: m.user?.globalName || '',
+                nickname: m.nickname || '',
+                displayName: m.displayName || m.nickname || m.user?.globalName || m.user?.username || ('Пользователь ' + String(m.id).slice(-4)),
+                avatar: typeof m.user?.displayAvatarURL === 'function'
+                    ? m.user.displayAvatarURL({ size: 64, extension: 'png' })
+                    : (m.user?.avatar ? `https://cdn.discordapp.com/avatars/${m.user.id}/${m.user.avatar}.png?size=64` : 'https://cdn.discordapp.com/embed/avatars/0.png'),
+                joinedAt: m.joinedAt,
+                roles: m.roles.cache.map((r) => r.name).join(', '),
+            }));
+
+        if (members.length > 0) {
+            membersCache.data = members;
+            membersCache.timestamp = now;
+        }
+        return members.length > 0 ? members : (membersCache.data || []);
     } catch (error) {
         console.error('Ошибка загрузки участников:', error);
-        return [];
+        return membersCache.data || [];
     }
 }
 
-// ============= ПОЛУЧЕНИЕ РОЛИ ПОЛЬЗОВАТЕЛЯ =============
-async function getUserHighestRole(userId, guildId) {
-    try {
-        const client = global.discordClient;
-        if (!client) return 'Пользователь';
-        
-        const guild = client.guilds.cache.get(guildId);
-        if (!guild) return 'Пользователь';
-        
-        let member = guild.members.cache.get(userId);
-        if (!member) {
-            try {
-                member = await guild.members.fetch(userId);
-            } catch {
-                return 'Пользователь';
-            }
-        }
-        
-        const highestRole = member.roles.cache
-            .filter(r => r.id !== guild.id)
-            .sort((a, b) => b.position - a.position)
-            .first();
-        
-        return highestRole ? highestRole.name : 'Пользователь';
-    } catch {
-        return 'Пользователь';
-    }
-}
-
-const SITE_PERMISSION_LABELS = {
-    admin: 'Администратор',
-    roles: 'Управление ролями',
-    mute: 'Мут',
-    ban: 'Бан',
-};
-
-const DISCORD_PERMISSION_LABELS = [
-    ['Administrator', 'Администратор Discord'],
-    ['ManageGuild', 'Управление сервером'],
-    ['ManageMessages', 'Управление сообщениями'],
-    ['ModerateMembers', 'Тайм-ауты'],
-    ['KickMembers', 'Кик'],
-    ['BanMembers', 'Бан'],
-];
-
-/**
- * Всё, что нужно профилю про участника: роли Discord, роли сайта,
- * права, статус и даты. Любая ошибка Discord не роняет страницу.
- */
-async function getProfileOverview(userId, guildId) {
-    const result = {
-        member: null,
-        roles: [],
-        siteRoles: [],
-        discordPermissions: [],
-        sitePermissions: [],
-        status: 'Участник',
-        isDeveloper: settings.isAdmin(userId),
-        joinedAt: null,
-        accountCreatedAt: null,
-    };
-
-    const data = loadSiteRoles();
-    const assigned = Array.isArray(data.users[userId]) ? data.users[userId] : [];
-    result.siteRoles = assigned
-        .map((roleId) => data.roles.find((role) => String(role.id) === String(roleId)))
-        .filter(Boolean)
-        .map((role) => ({
-            id: role.id,
-            name: role.name,
-            permissions: (Array.isArray(role.permissions) ? role.permissions : [])
-                .map((permission) => SITE_PERMISSION_LABELS[permission] || permission),
-        }));
-
-    result.sitePermissions = Object.keys(SITE_PERMISSION_LABELS)
-        .filter((permission) => hasPermission(userId, permission))
-        .map((permission) => SITE_PERMISSION_LABELS[permission]);
-
-    if (result.isDeveloper) result.status = 'Владелец';
-    else if (hasPermission(userId, 'admin')) result.status = 'Администратор сайта';
-    else if (hasPermission(userId, 'mute') || hasPermission(userId, 'ban')) result.status = 'Модератор';
-
-    try {
-        const guild = global.discordClient?.guilds.cache.get(guildId);
-        if (!guild) return result;
-
-        let member = guild.members.cache.get(userId);
-        if (!member) member = await guild.members.fetch(userId).catch(() => null);
-        if (!member) return result;
-
-        result.member = member;
-        result.joinedAt = member.joinedAt ? member.joinedAt.toISOString() : null;
-        result.accountCreatedAt = member.user?.createdAt ? member.user.createdAt.toISOString() : null;
-
-        result.roles = member.roles.cache
-            .filter((role) => role.id !== guild.id)
-            .sort((a, b) => b.position - a.position)
-            .map((role) => {
-                const color = role.hexColor && role.hexColor !== '#000000' ? role.hexColor : '';
-                return {
-                    id: role.id,
-                    name: role.name,
-                    color,
-                    position: role.position,
-                    hoist: Boolean(role.hoist),
-                };
-            });
-
-        result.discordPermissions = DISCORD_PERMISSION_LABELS
-            .filter(([flag]) => member.permissions.has(flag))
-            .map(([, label]) => label);
-    } catch (error) {
-        console.error('Не удалось прочитать участника для профиля:', error.message);
-    }
-
-    return result;
-}
-
-// ============= ЛЮДИ: КАТАЛОГ УЧАСТНИКОВ =============
-
-/** Статус участника по ролям сайта и списку владельцев. */
-function statusForUser(userId, rolesData) {
-    if (settings.isAdmin(userId)) return 'Владелец';
-    const assigned = Array.isArray(rolesData.users[userId]) ? rolesData.users[userId] : [];
-    const permissions = new Set();
-    for (const roleId of assigned) {
-        const role = rolesData.roles.find((entry) => String(entry.id) === String(roleId));
-        if (!role) continue;
-        for (const permission of Array.isArray(role.permissions) ? role.permissions : []) {
-            permissions.add(permission);
-        }
-    }
-    if (permissions.has('admin')) return 'Администратор сайта';
-    if (permissions.has('mute') || permissions.has('ban')) return 'Модератор';
-    return 'Участник';
-}
-
-function statusKey(status) {
-    if (status === 'Владелец') return 'owner';
-    if (status === 'Администратор сайта') return 'admin';
-    if (status === 'Модератор') return 'moderator';
-    return 'member';
-}
-
-function siteRolesOf(userId, rolesData) {
-    const assigned = Array.isArray(rolesData.users[userId]) ? rolesData.users[userId] : [];
-    return assigned
-        .map((roleId) => rolesData.roles.find((entry) => String(entry.id) === String(roleId)))
-        .filter(Boolean)
-        .map((role) => ({ id: role.id, name: role.name }));
-}
-
-function defaultAvatar(userId) {
-    const lastDigit = Number(String(userId).slice(-1));
-    const index = Number.isFinite(lastDigit) ? Math.abs(lastDigit) % 5 : 0;
-    return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
-}
-
-let directoryMembersCache = { data: null, timestamp: 0, ttl: 60000 };
-
-/** Участники Discord с ролями в виде массива (для каталога). */
-async function getDirectoryMembers() {
-    const now = Date.now();
-    if (directoryMembersCache.data && (now - directoryMembersCache.timestamp) < directoryMembersCache.ttl) {
-        return directoryMembersCache.data;
-    }
-
-    const guild = global.discordClient?.guilds.cache.get(settings.guildId);
-    if (!guild) return [];
-
-    try {
-        await guild.members.fetch();
-    } catch (error) {
-        console.error('Не удалось обновить участников для каталога:', error.message);
-    }
-
-    const list = guild.members.cache
-        .filter((member) => !member.user?.bot)
-        .map((member) => ({
-            id: member.id,
-            username: member.user?.globalName || member.user?.username || `User ${member.id}`,
-            handle: member.user?.username || '',
-            avatar: member.user?.avatar
-                ? `https://cdn.discordapp.com/avatars/${member.id}/${member.user.avatar}.png?size=128`
-                : defaultAvatar(member.id),
-            joinedAt: member.joinedAt ? member.joinedAt.toISOString() : null,
-            presence: member.presence?.status || 'offline',
-            roles: member.roles.cache
-                .filter((role) => role.id !== guild.id)
-                .sort((a, b) => b.position - a.position)
-                .map((role) => ({
-                    id: role.id,
-                    name: role.name,
-                    color: role.hexColor && role.hexColor !== '#000000' ? role.hexColor : '',
-                })),
-        }));
-
-    directoryMembersCache = { data: list, timestamp: now, ttl: directoryMembersCache.ttl };
-    return list;
-}
-
-/**
- * Сводим вместе всех, кого знает сайт: участников Discord, экономику,
- * профили и роли сайта. Получается один список без дублей.
- */
-async function buildMembersDirectory() {
-    const rolesData = loadSiteRoles();
-    const guildMembers = await getDirectoryMembers();
-    const economyUsers = economyManager.getAllUsers();
-    const profiles = siteSettings.getSettings().profiles || {};
-    const byId = new Map();
-
-    const ensure = (userId) => {
-        const id = String(userId);
-        if (!byId.has(id)) {
-            byId.set(id, {
-                id,
-                username: `Пользователь ${id.slice(-4)}`,
-                handle: '',
-                avatar: defaultAvatar(id),
-                joinedAt: null,
-                presence: 'offline',
-                roles: [],
-                inGuild: false,
-                balance: 0,
-                status: 'Участник',
-                statusKey: 'member',
-                siteRoles: [],
-                profile: siteSettings.getProfile(id),
-                icon: siteSettings.getProfileImageUrl(id, 'icon'),
-                banner: siteSettings.getProfileImageUrl(id, 'banner'),
-            });
-        }
-        return byId.get(id);
-    };
-
-    for (const member of guildMembers) {
-        const entry = ensure(member.id);
-        entry.username = member.username;
-        entry.handle = member.handle;
-        entry.avatar = member.avatar;
-        entry.joinedAt = member.joinedAt;
-        entry.presence = member.presence;
-        entry.roles = member.roles;
-        entry.inGuild = true;
-    }
-
-    for (const user of economyUsers) {
-        ensure(user.id).balance = Number(user.balance || 0);
-    }
-
-    for (const userId of Object.keys(profiles)) ensure(userId);
-
-    for (const userId of Object.keys(rolesData.users || {})) ensure(userId);
-
-    const list = Array.from(byId.values()).map((entry) => {
-        entry.status = statusForUser(entry.id, rolesData);
-        entry.statusKey = statusKey(entry.status);
-        entry.siteRoles = siteRolesOf(entry.id, rolesData);
-        entry.lastSeenAt = entry.profile.lastSeenAt;
-        entry.custom = Boolean(
-            entry.profile.title
-            || entry.profile.tagline
-            || entry.profile.accent
-            || entry.icon
-            || entry.banner
-        );
-        return entry;
-    });
-
-    const rank = { owner: 0, admin: 1, moderator: 2, member: 3 };
-    list.sort((a, b) => {
-        const byRank = (rank[a.statusKey] ?? 9) - (rank[b.statusKey] ?? 9);
-        if (byRank !== 0) return byRank;
-        return a.username.localeCompare(b.username, 'ru');
-    });
-
-    return list;
-}
-
-/** Всё, что нужно странице профиля, для любого пользователя. */
-async function buildProfileView(userId, options = {}) {
-    const isSelf = Boolean(options.isSelf);
-    const previousProfile = siteSettings.getProfile(userId);
-    const profile = isSelf ? siteSettings.touchProfile(userId) : previousProfile;
-    const overview = await getProfileOverview(userId, settings.guildId);
-    const userStats = require('../commands/profile').getUserStats(userId);
-    const userInventory = economyManager.getInventory(userId);
-    const userData = economyManager.getUserData(userId);
-
-    return {
-        profile,
-        overview,
-        balance: economyManager.getUserBalance(userId) || 0,
-        totalEarned: userData.total_earned || 0,
-        totalSpent: userData.total_spent || 0,
-        messages: userStats.messages || 0,
-        commands: userStats.commands || 0,
-        inventory: userInventory,
-        previousVisit: previousProfile.lastSeenAt,
-        firstVisit: profile.firstSeenAt,
-        lastLogin: profile.lastLoginAt,
-    };
-}
-
-/** Карточка пользователя для чужого профиля. */
-function targetUserFor(userId, overview) {
-    const member = overview && overview.member;
-    if (member && member.user) {
-        return {
-            id: String(userId),
-            username: member.user.globalName || member.user.username || `User ${userId}`,
-            displayName: member.user.globalName || '',
-            handle: member.user.username || '',
-            avatar: member.user.avatar || null,
-            bot: Boolean(member.user.bot),
-        };
-    }
-
-    return {
-        id: String(userId),
-        username: `Пользователь ${String(userId).slice(-4)}`,
-        displayName: '',
-        handle: '',
-        avatar: null,
-        bot: false,
-    };
-}
-
-// ============= РЕФЕРАЛЬНАЯ СИСТЕМА =============
-// Рефералы живут в referralsManager (кэш + атомарная запись).
-
-// ============= ЗАГРУЗКА МУЗЫКИ =============
-const multer = require('multer');
-
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        const userDir = uploadPath(req.user.id);
-        if (!fs.existsSync(userDir)) {
-            fs.mkdirSync(userDir, { recursive: true });
-        }
-        cb(null, userDir);
-    },
-    filename: (req, file, cb) => {
-        const unique = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, unique + path.extname(file.originalname));
-    }
-});
-
-const upload = multer({
-    storage,
-    fileFilter: (req, file, cb) => {
-        const allowed = ['.mp3', '.flac', '.wav', '.ogg', '.m4a'];
-        const ext = path.extname(file.originalname).toLowerCase();
-        if (allowed.includes(ext)) {
-            cb(null, true);
-        } else {
-            cb(new Error('Неподдерживаемый формат'), false);
-        }
-    },
-    limits: { fileSize: (settings.maxUploadMb || 50) * 1024 * 1024 }
-});
-
-// ============= МАРШРУТЫ =============
-// Логи сайта: вход, просмотры страниц, открытие админки и действия в ней.
-router.use(siteLog.middleware);
-
-router.get('/', (req, res) => {
-    const users = economyManager.getAllUsers();
-    const totalBalance = users.reduce((sum, entry) => sum + Number(entry.balance || 0), 0);
-    const guild = global.discordClient?.guilds.cache.get(settings.guildId);
-    res.render('index', {
-        user: req.user,
-        stats: {
-            users: users.length,
-            totalBalance,
-            members: guild ? guild.memberCount : null,
-        },
-    });
-});
-
-function discordAuthConfigured() {
-    return Boolean(settings.clientId && settings.clientSecret && settings.callbackUrl);
-}
-
-router.get('/auth/discord', (req, res, next) => {
-    if (!discordAuthConfigured()) {
-        return res.status(503).send('Вход через Discord не настроен: задайте CLIENT_ID, CLIENT_SECRET и CALLBACK_URL.');
-    }
-    return passport.authenticate('discord')(req, res, next);
-});
-router.get('/auth/discord/callback',
-    (req, res, next) => {
-        if (!discordAuthConfigured()) {
-            return res.status(503).send('Вход через Discord не настроен.');
-        }
-        return passport.authenticate('discord', { failureRedirect: '/' })(req, res, next);
-    },
-    (req, res) => {
-        siteLog.logLogin(req);
-        if (req.user && req.user.id) {
-            siteSettings.touchProfile(req.user.id, { login: true });
-        }
-        res.redirect('/dashboard');
-    }
-);
-
-router.get('/logout', (req, res) => {
-    siteLog.logLogout(req);
-    req.logout(() => res.redirect('/'));
-});
-
-router.get('/dashboard', isAuthenticated, (req, res) => {
-    const config = configManager.getConfig();
-    const users = economyManager.getAllUsers();
-    const canAdmin = settings.isAdmin(req.user.id)
-        || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(req.user.id, permission));
-    const balance = economyManager.getUserBalance(req.user.id) || 0;
-    const userStats = require('../commands/profile').getUserStats(req.user.id);
-    const totalBalance = users.reduce((sum, entry) => sum + Number(entry.balance || 0), 0);
-    const guild = global.discordClient?.guilds.cache.get(settings.guildId);
-
-    res.render('dashboard', {
-        user: req.user,
-        config,
-        users,
-        canAdmin,
-        stats: {
-            balance,
-            messages: userStats.messages || 0,
-            commands: userStats.commands || 0,
-            users: users.length,
-            totalBalance,
-            members: guild ? guild.memberCount : null,
-        },
-    });
-});
-
-router.get('/profile', isAuthenticated, async (req, res) => {
-    try {
-        const userId = String(req.user.id);
-        const view = await buildProfileView(userId, { isSelf: true });
-        const canAdmin = view.overview.isDeveloper
-            || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(userId, permission));
-        const rolesData = loadSiteRoles();
-
-        res.render('profile', {
-            user: req.user,
-            ...view,
-            role: view.overview.roles[0]?.name || 'Пользователь',
-            profileIcon: siteSettings.getProfileImageUrl(userId, 'icon'),
-            profileBanner: siteSettings.getProfileImageUrl(userId, 'banner'),
-            canAdmin,
-            isSelf: true,
-            canManageProfile: true,
-            profileTargetId: userId,
-            formAction: '/api/site/profile',
-            backHref: '/dashboard',
-            backLabel: '← Панель управления',
-            siteRolesAvailable: rolesData.roles,
-            assignedSiteRoleIds: Array.isArray(rolesData.users[userId]) ? rolesData.users[userId] : [],
-        });
-    } catch (error) {
-        console.error('Ошибка профиля:', error);
-        res.status(500).send('Ошибка загрузки профиля');
-    }
-});
-
-// ============= ЛЮДИ: КАТАЛОГ И ЧУЖИЕ ПРОФИЛИ =============
-
-router.get('/members', isAuthenticated, async (req, res) => {
-    try {
-        const members = await buildMembersDirectory();
-        const canManage = settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'admin');
-        const stats = {
-            total: members.length,
-            guild: members.filter((member) => member.inGuild).length,
-            staff: members.filter((member) => member.statusKey !== 'member').length,
-            custom: members.filter((member) => member.custom).length,
-        };
-
-        res.render('members', {
-            user: req.user,
-            members,
-            canManage,
-            stats,
-            currentUserId: String(req.user.id),
-        });
-    } catch (error) {
-        console.error('Ошибка каталога участников:', error);
-        res.status(500).send('Ошибка загрузки участников');
-    }
-});
-
-router.get('/members/:userId', isAuthenticated, async (req, res) => {
-    const userId = String(req.params.userId || '');
-    if (!/^\d{5,25}$/.test(userId)) {
-        return res.status(404).send('Пользователь не найден');
-    }
-    if (userId === String(req.user.id)) {
-        return res.redirect('/profile');
-    }
-
-    try {
-        const view = await buildProfileView(userId, { isSelf: false });
-        const canAdmin = settings.isAdmin(req.user.id)
-            || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(req.user.id, permission));
-        const canManageProfile = settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'admin');
-        const rolesData = loadSiteRoles();
-
-        res.render('profile', {
-            user: targetUserFor(userId, view.overview),
-            ...view,
-            role: view.overview.roles[0]?.name || 'Пользователь',
-            profileIcon: siteSettings.getProfileImageUrl(userId, 'icon'),
-            profileBanner: siteSettings.getProfileImageUrl(userId, 'banner'),
-            canAdmin,
-            isSelf: false,
-            canManageProfile,
-            profileTargetId: userId,
-            formAction: canManageProfile ? `/api/admin/site/profile/${userId}` : '',
-            backHref: '/members',
-            backLabel: '← Все люди',
-            siteRolesAvailable: rolesData.roles,
-            assignedSiteRoleIds: Array.isArray(rolesData.users[userId]) ? rolesData.users[userId] : [],
-        });
-    } catch (error) {
-        console.error('Ошибка чужого профиля:', error);
-        res.status(500).send('Ошибка загрузки профиля');
-    }
-});
-
-router.get('/shop', isAuthenticated, async (req, res) => {
-    try {
-        const shop = shopManager.getShop();
-        const balance = economyManager.getUserBalance(req.user.id);
-
-        const guildId = settings.guildId;
-        const guild = global.discordClient?.guilds.cache.get(guildId);
-        let userRoles = [];
-        if (guild) {
-            try {
-                const member = await guild.members.fetch(req.user.id);
-                userRoles = member.roles.cache.map(r => r.id);
-            } catch (e) {}
-        }
-
-        const cosmeticPlans = cosmeticRoles.getPlans().map((plan) => {
-            const purchase = cosmeticRoles.getActivePurchase(req.user.id, plan.id);
-            return { ...plan, purchase };
-        });
-        const personal = cosmeticRoles.getActivePersonal(req.user.id);
-
-        res.render('shop', {
-            user: req.user,
-            items: shop.items || [],
-            roles: shop.roles || [],
-            balance: balance || 0,
-            userRoles: userRoles,
-            cosmeticPlans,
-            personal,
-            cosmeticPersonalPrice: cosmeticRoles.PERSONAL_PRICE,
-        });
-    } catch (error) {
-        console.error('Ошибка загрузки магазина:', error);
-        res.status(500).send('Ошибка загрузки магазина');
-    }
-});
-
-router.get('/youtube', isAuthenticated, (req, res) => {
-    const youtubeData = loadYoutube();
-    res.render('youtube', { user: req.user, channels: youtubeData.channels });
-});
-
-router.get('/referrals', isAuthenticated, (req, res) => {
-    const userRef = referralsManager.getUser(req.user.id);
-    const code = referralsManager.ensureCode(req.user.id);
-    const inviteLink = `${req.protocol}://${req.get('host')}/invite/${code}`;
-
-    res.render('referrals', {
-        user: req.user,
-        refCode: code,
-        inviteLink: inviteLink,
-        invited: userRef.invited || [],
-        bonus: userRef.bonus || 0,
-        reward: userRef.bonus || 0
-    });
-});
-
-router.get('/invite/:code', (req, res) => {
-    const found = referralsManager.findByCode(req.params.code);
-    if (!found) {
-        return res.status(404).send('Неверный код приглашения');
-    }
-
-    req.session.referrerId = found.userId;
-
-    res.render('invite', {
-        user: req.user,
-        referrerId: found.userId,
-        code: found.entry.code
-    });
-});
-
-// ============= АДМИН-ПАНЕЛЬ =============
+// ============= ?????-?????? =============
 router.get('/admin', isAdmin, (req, res) => {
     const users = economyManager.getAllUsers();
     const totalBalance = users.reduce((sum, u) => sum + (u.balance || 0), 0);
@@ -775,10 +176,14 @@ router.get('/admin', isAdmin, (req, res) => {
 router.get('/admin/users', isAdmin, async (req, res) => {
     const rows = economyManager.getAllUsers();
     const balanceById = new Map(rows.map((u) => [String(u.id), u]));
-    const guild = global.discordClient?.guilds.cache.get(settings.guildId) || null;
+    const client = global.discordClient;
+
     let members = [];
-    if (guild) {
-        try { members = await getCachedMembers(guild.id); } catch (e) { members = []; }
+    try {
+        members = await getCachedMembers(settings.guildId);
+    } catch (e) {
+        console.error('admin/users: не удалось загрузить участников:', e.message);
+        members = [];
     }
 
     const seen = new Set();
@@ -795,7 +200,7 @@ router.get('/admin/users', isAdmin, async (req, res) => {
             || member.globalName
             || member.user?.username
             || member.username
-            || 'Пользователь';
+            || ('Пользователь ' + id.slice(-4));
         const username = member.user?.username || member.username || '';
         const avatar = (typeof member.user?.displayAvatarURL === 'function'
                 ? member.user.displayAvatarURL({ size: 64, extension: 'png' })
@@ -814,15 +219,34 @@ router.get('/admin/users', isAdmin, async (req, res) => {
     }
 
     // Пользователи, которых нет на сервере, но есть в экономике.
-    for (const row of rows) {
+    const missing = rows.filter((row) => !seen.has(String(row.id)));
+    for (const row of missing) {
         const id = String(row.id);
-        if (seen.has(id)) continue;
+        let name = 'Пользователь ' + id.slice(-4);
+        let username = '';
+        let avatar = 'https://cdn.discordapp.com/embed/avatars/0.png';
+
+        if (client?.users?.fetch) {
+            try {
+                const u = await client.users.fetch(id);
+                if (u) {
+                    name = u.globalName || u.username || name;
+                    username = u.username || '';
+                    avatar = typeof u.displayAvatarURL === 'function'
+                        ? u.displayAvatarURL({ size: 64, extension: 'png' })
+                        : avatar;
+                }
+            } catch (_) {
+                // пользователь недоступен
+            }
+        }
+
         users.push({
             id,
             balance: Number(row.balance || 0),
-            name: 'Пользователь ' + id.slice(-4),
-            username: '',
-            avatar: 'https://cdn.discordapp.com/embed/avatars/0.png',
+            name,
+            username,
+            avatar,
             inGuild: false,
         });
     }
@@ -831,7 +255,7 @@ router.get('/admin/users', isAdmin, async (req, res) => {
         if (a.inGuild !== b.inGuild) return a.inGuild ? -1 : 1;
         const byBalance = (b.balance || 0) - (a.balance || 0);
         if (byBalance !== 0) return byBalance;
-        return a.name.localeCompare(b.name, 'ru');
+        return String(a.name).localeCompare(String(b.name), 'ru');
     });
 
     res.render('admin/users', { user: req.user, users });
