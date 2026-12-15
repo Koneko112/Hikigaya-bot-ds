@@ -57,6 +57,26 @@ module.exports = {
             console.error('Ошибка автомодерации:', error.message);
         }
 
+        // Конкурс: код из видео владельца -> 1 000 000 монет (один раз на участника).
+        try {
+            if (contest.isContestChannel(message.channel) && contest.matchesCode(message.content)) {
+                if (contest.hasWon(message.author.id)) {
+                    await message.reply('Этот код уже был использован тобой. Награда начисляется один раз.').catch(() => {});
+                    return;
+                }
+                contest.markWinner(message.author.id, {
+                    username: message.author.tag,
+                    channelId: message.channel.id,
+                    messageId: message.id,
+                });
+                economyManager.addBalance(message.author.id, contest.getReward());
+                await message.reply('🏆 Код верный! Ты получил **1 000 000** монет. Поздравляем с победой в конкурсе!').catch(() => {});
+                return;
+            }
+        } catch (error) {
+            console.error('[contest] Ошибка обработки конкурса:', error.message);
+        }
+
         const prefix = getPrefix();
 
         if (!message.content.startsWith(prefix)) {
