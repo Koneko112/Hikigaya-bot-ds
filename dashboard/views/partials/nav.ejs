@@ -1,6 +1,6 @@
 <%
-    // ????? ?????? ??? ???? ???????.
-    // ????????? ?????????: navUser, canAdmin, currentPath (res.locals ?? app.js).
+    // Общий навбар для всех страниц.
+    // Локальные оверрайды: navUser, canAdmin, currentPath (res.locals из app.js).
     var navUserSafe = typeof navUser !== 'undefined' && navUser ? navUser : (typeof user !== 'undefined' ? user : null);
     var adminSafe = typeof canAdmin !== 'undefined' && canAdmin ? true : false;
     var pathSafe = typeof currentPath !== 'undefined' && currentPath ? currentPath : '';
@@ -21,31 +21,31 @@
             <span class="brand-mark">HIKIGAYA</span><span class="brand-sep">//</span><span class="brand-sub">PANEL</span>
         </a>
 
-        <button id="hk-nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="hk-nav-menu" aria-label="????">
+        <button id="hk-nav-toggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="hk-nav-menu" aria-label="Меню">
             <span></span><span></span><span></span>
         </button>
 
         <div class="nav-menu" id="hk-nav-menu">
             <% if (navUserSafe) { %>
-                <a href="/dashboard" class="<%= isActive('/dashboard') ? 'is-active' : '' %>">??????</a>
-                <a href="/profile" class="<%= isActive('/profile') ? 'is-active' : '' %>">???????</a>
-                <a href="/members" class="<%= isActive('/members') ? 'is-active' : '' %>">????</a>
-                <a href="/upload-music" class="<%= isActive('/upload-music') ? 'is-active' : '' %>">??????</a>
-                <a href="/shop" class="<%= isActive('/shop') && !isActive('/shop/paid-roles') ? 'is-active' : '' %>">???????</a>
-                <a href="/shop/paid-roles" class="<%= isActive('/shop/paid-roles') ? 'is-active' : '' %>">????</a>
+                <a href="/dashboard" class="<%= isActive('/dashboard') ? 'is-active' : '' %>">Панель</a>
+                <a href="/profile" class="<%= isActive('/profile') ? 'is-active' : '' %>">Профиль</a>
+                <a href="/members" class="<%= isActive('/members') ? 'is-active' : '' %>">Люди</a>
+                <a href="/upload-music" class="<%= isActive('/upload-music') ? 'is-active' : '' %>">Музыка</a>
+                <a href="/shop" class="<%= isActive('/shop') && !isActive('/shop/paid-roles') ? 'is-active' : '' %>">Магазин</a>
+                <a href="/shop/paid-roles" class="<%= isActive('/shop/paid-roles') ? 'is-active' : '' %>">Роли</a>
                 <a href="/youtube" class="<%= isActive('/youtube') ? 'is-active' : '' %>">YouTube</a>
-                <a href="/referrals" class="<%= isActive('/referrals') ? 'is-active' : '' %>">????????</a>
-                <a href="/team" class="<%= isActive('/team') ? 'is-active' : '' %>">???????</a>
-                <a href="/moderation" class="<%= isActive('/moderation') ? 'is-active' : '' %>">?????????</a>
+                <a href="/referrals" class="<%= isActive('/referrals') ? 'is-active' : '' %>">Рефералы</a>
+                <a href="/team" class="<%= isActive('/team') ? 'is-active' : '' %>">Команда</a>
+                <a href="/moderation" class="<%= isActive('/moderation') ? 'is-active' : '' %>">Модерация</a>
                 <% if (adminSafe) { %>
-                    <a href="/admin" class="nav-admin <%= isActive('/admin') ? 'is-active' : '' %>">?????</a>
+                    <a href="/admin" class="nav-admin <%= isActive('/admin') ? 'is-active' : '' %>">Админ</a>
                 <% } %>
-                <a href="/logout" class="nav-logout">?????</a>
+                <a href="/logout" class="nav-logout">Выйти</a>
             <% } else { %>
-                <a href="/dashboard">??????</a>
-                <a href="/shop">???????</a>
-                <a href="/team">???????</a>
-                <a href="/auth/discord" class="nav-login">????? ????? Discord</a>
+                <a href="/dashboard">Панель</a>
+                <a href="/shop">Магазин</a>
+                <a href="/team">Команда</a>
+                <a href="/auth/discord" class="nav-login">Войти через Discord</a>
             <% } %>
         </div>
 
