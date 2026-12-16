@@ -2411,6 +2411,10 @@ router.get('/team', isAuthenticated, async (req, res) => {
     if (!guild && client && settings.guildId) {
         guild = await client.guilds.fetch(settings.guildId).catch(() => null);
     }
+    if (guild) {
+        try { await guild.roles.fetch(); } catch {}
+        try { await guild.members.fetch(); } catch {}
+    }
 
     const members = guild ? await getCachedMembers(guild.id).catch(() => []) : [];
     const memberById = new Map(members.map((m) => [String(m.id), m]));
@@ -2479,7 +2483,6 @@ router.get('/team', isAuthenticated, async (req, res) => {
         };
 
         if (allowAuto && wanted.size > 0 && guild) {
-            try { await guild.members.fetch(); } catch {}
             const discordRoles = guild.roles.cache.filter((r) => matchesWanted(r.name));
             for (const role of discordRoles.values()) {
                 for (const gm of role.members.values()) {
