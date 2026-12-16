@@ -167,6 +167,279 @@ async function getCachedMembers(guildId) {
 }
 
 // ============= ?????-?????? =============
+// ============= ЗАГРУЗКА МУЗЫКИ =============
+const multer = require('multer');
+
+const storage = multer.diskStorage({
+    destination: (req, file, cb) => {
+        const userDir = uploadPath(req.user.id);
+        if (!fs.existsSync(userDir)) {
+            fs.mkdirSync(userDir, { recursive: true });
+        }
+        cb(null, userDir);
+    },
+    filename: (req, file, cb) => {
+        const unique = Date.now() + '-' + Math.round(Math.random() * 1E9);
+        cb(null, unique + path.extname(file.originalname));
+    }
+});
+
+const upload = multer({
+    storage,
+    fileFilter: (req, file, cb) => {
+        const allowed = ['.mp3', '.flac', '.wav', '.ogg', '.m4a'];
+        const ext = path.extname(file.originalname).toLowerCase();
+        if (allowed.includes(ext)) {
+            cb(null, true);
+        } else {
+            cb(new Error('Неподдерживаемый формат'), false);
+        }
+    },
+    limits: { fileSize: (settings.maxUploadMb || 50) * 1024 * 1024 }
+});
+
+// ============= МАРШРУТЫ =============
+// Логи сайта: вход, просмотры страниц, открытие админки и действия в ней.
+router.use(siteLog.middleware);
+
+router.get('/', (req, res) => {
+    const users = economyManager.getAllUsers();
+    const totalBalance = users.reduce((sum, entry) => sum + Number(entry.balance || 0), 0);
+    const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+    res.render('index', {
+        user: req.user,
+        stats: {
+            users: users.length,
+            totalBalance,
+            members: guild ? guild.memberCount : null,
+        },
+    });
+});
+
+function discordAuthConfigured() {
+    return Boolean(settings.clientId && settings.clientSecret && settings.callbackUrl);
+}
+
+router.get('/auth/discord', (req, res, next) => {
+    if (!discordAuthConfigured()) {
+        return res.status(503).send('Вход через Discord не настроен: задайте CLIENT_ID, CLIENT_SECRET и CALLBACK_URL.');
+    }
+    return passport.authenticate('discord')(req, res, next);
+});
+router.get('/auth/discord/callback',
+    (req, res, next) => {
+        if (!discordAuthConfigured()) {
+            return res.status(503).send('Вход через Discord не настроен.');
+        }
+        return passport.authenticate('discord', { failureRedirect: '/' })(req, res, next);
+    },
+    (req, res) => {
+        siteLog.logLogin(req);
+        if (req.user && req.user.id) {
+            siteSettings.touchProfile(req.user.id, { login: true });
+        }
+        res.redirect('/dashboard');
+    }
+);
+
+router.get('/logout', (req, res) => {
+    siteLog.logLogout(req);
+    req.logout(() => res.redirect('/'));
+});
+
+router.get('/dashboard', isAuthenticated, (req, res) => {
+    const config = configManager.getConfig();
+    const users = economyManager.getAllUsers();
+    const canAdmin = settings.isAdmin(req.user.id)
+        || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(req.user.id, permission));
+    const balance = economyManager.getUserBalance(req.user.id) || 0;
+    const userStats = require('../commands/profile').getUserStats(req.user.id);
+    const totalBalance = users.reduce((sum, entry) => sum + Number(entry.balance || 0), 0);
+    const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+
+    res.render('dashboard', {
+        user: req.user,
+        config,
+        users,
+        canAdmin,
+        stats: {
+            balance,
+            messages: userStats.messages || 0,
+            commands: userStats.commands || 0,
+            users: users.length,
+            totalBalance,
+            members: guild ? guild.memberCount : null,
+        },
+    });
+});
+
+router.get('/profile', isAuthenticated, async (req, res) => {
+    try {
+        const userId = String(req.user.id);
+        const view = await buildProfileView(userId, { isSelf: true });
+        const canAdmin = view.overview.isDeveloper
+            || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(userId, permission));
+        const rolesData = loadSiteRoles();
+
+        res.render('profile', {
+            user: req.user,
+            ...view,
+            role: view.overview.roles[0]?.name || 'Пользователь',
+            profileIcon: siteSettings.getProfileImageUrl(userId, 'icon'),
+            profileBanner: siteSettings.getProfileImageUrl(userId, 'banner'),
+            canAdmin,
+            isSelf: true,
+            canManageProfile: true,
+            profileTargetId: userId,
+            formAction: '/api/site/profile',
+            backHref: '/dashboard',
+            backLabel: '← Панель управления',
+            siteRolesAvailable: rolesData.roles,
+            assignedSiteRoleIds: Array.isArray(rolesData.users[userId]) ? rolesData.users[userId] : [],
+        });
+    } catch (error) {
+        console.error('Ошибка профиля:', error);
+        res.status(500).send('Ошибка загрузки профиля');
+    }
+});
+
+// ============= ЛЮДИ: КАТАЛОГ И ЧУЖИЕ ПРОФИЛИ =============
+
+router.get('/members', isAuthenticated, async (req, res) => {
+    try {
+        const members = await buildMembersDirectory();
+        const canManage = settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'admin');
+        const stats = {
+            total: members.length,
+            guild: members.filter((member) => member.inGuild).length,
+            staff: members.filter((member) => member.statusKey !== 'member').length,
+            custom: members.filter((member) => member.custom).length,
+        };
+
+        res.render('members', {
+            user: req.user,
+            members,
+            canManage,
+            stats,
+            currentUserId: String(req.user.id),
+        });
+    } catch (error) {
+        console.error('Ошибка каталога участников:', error);
+        res.status(500).send('Ошибка загрузки участников');
+    }
+});
+
+router.get('/members/:userId', isAuthenticated, async (req, res) => {
+    const userId = String(req.params.userId || '');
+    if (!/^\d{5,25}$/.test(userId)) {
+        return res.status(404).send('Пользователь не найден');
+    }
+    if (userId === String(req.user.id)) {
+        return res.redirect('/profile');
+    }
+
+    try {
+        const view = await buildProfileView(userId, { isSelf: false });
+        const canAdmin = settings.isAdmin(req.user.id)
+            || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(req.user.id, permission));
+        const canManageProfile = settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'admin');
+        const rolesData = loadSiteRoles();
+
+        res.render('profile', {
+            user: targetUserFor(userId, view.overview),
+            ...view,
+            role: view.overview.roles[0]?.name || 'Пользователь',
+            profileIcon: siteSettings.getProfileImageUrl(userId, 'icon'),
+            profileBanner: siteSettings.getProfileImageUrl(userId, 'banner'),
+            canAdmin,
+            isSelf: false,
+            canManageProfile,
+            profileTargetId: userId,
+            formAction: canManageProfile ? `/api/admin/site/profile/${userId}` : '',
+            backHref: '/members',
+            backLabel: '← Все люди',
+            siteRolesAvailable: rolesData.roles,
+            assignedSiteRoleIds: Array.isArray(rolesData.users[userId]) ? rolesData.users[userId] : [],
+        });
+    } catch (error) {
+        console.error('Ошибка чужого профиля:', error);
+        res.status(500).send('Ошибка загрузки профиля');
+    }
+});
+
+router.get('/shop', isAuthenticated, async (req, res) => {
+    try {
+        const shop = shopManager.getShop();
+        const balance = economyManager.getUserBalance(req.user.id);
+
+        const guildId = settings.guildId;
+        const guild = global.discordClient?.guilds.cache.get(guildId);
+        let userRoles = [];
+        if (guild) {
+            try {
+                const member = await guild.members.fetch(req.user.id);
+                userRoles = member.roles.cache.map(r => r.id);
+            } catch (e) {}
+        }
+
+        const cosmeticPlans = cosmeticRoles.getPlans().map((plan) => {
+            const purchase = cosmeticRoles.getActivePurchase(req.user.id, plan.id);
+            return { ...plan, purchase };
+        });
+        const personal = cosmeticRoles.getActivePersonal(req.user.id);
+
+        res.render('shop', {
+            user: req.user,
+            items: shop.items || [],
+            roles: shop.roles || [],
+            balance: balance || 0,
+            userRoles: userRoles,
+            cosmeticPlans,
+            personal,
+            cosmeticPersonalPrice: cosmeticRoles.PERSONAL_PRICE,
+        });
+    } catch (error) {
+        console.error('Ошибка загрузки магазина:', error);
+        res.status(500).send('Ошибка загрузки магазина');
+    }
+});
+
+router.get('/youtube', isAuthenticated, (req, res) => {
+    const youtubeData = loadYoutube();
+    res.render('youtube', { user: req.user, channels: youtubeData.channels });
+});
+
+router.get('/referrals', isAuthenticated, (req, res) => {
+    const userRef = referralsManager.getUser(req.user.id);
+    const code = referralsManager.ensureCode(req.user.id);
+    const inviteLink = `${req.protocol}://${req.get('host')}/invite/${code}`;
+
+    res.render('referrals', {
+        user: req.user,
+        refCode: code,
+        inviteLink: inviteLink,
+        invited: userRef.invited || [],
+        bonus: userRef.bonus || 0,
+        reward: userRef.bonus || 0
+    });
+});
+
+router.get('/invite/:code', (req, res) => {
+    const found = referralsManager.findByCode(req.params.code);
+    if (!found) {
+        return res.status(404).send('Неверный код приглашения');
+    }
+
+    req.session.referrerId = found.userId;
+
+    res.render('invite', {
+        user: req.user,
+        referrerId: found.userId,
+        code: found.entry.code
+    });
+});
+
+// ============= АДМИН-ПАНЕЛЬ =============
 router.get('/admin', isAdmin, (req, res) => {
     const users = economyManager.getAllUsers();
     const totalBalance = users.reduce((sum, u) => sum + (u.balance || 0), 0);
@@ -427,36 +700,6 @@ router.get('/warnings', isAdmin, (req, res) => {
 });
 
 // ============= ЗАГРУЗКА МУЗЫКИ =============
-const multer = require('multer');
-
-const musicStorage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        const userDir = uploadPath(req.user.id);
-        if (!fs.existsSync(userDir)) {
-            fs.mkdirSync(userDir, { recursive: true });
-        }
-        cb(null, userDir);
-    },
-    filename: (req, file, cb) => {
-        const unique = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, unique + path.extname(file.originalname));
-    }
-});
-
-const upload = multer({
-    storage: musicStorage,
-    fileFilter: (req, file, cb) => {
-        const allowed = ['.mp3', '.flac', '.wav', '.ogg', '.m4a'];
-        const ext = path.extname(file.originalname).toLowerCase();
-        if (allowed.includes(ext)) {
-            cb(null, true);
-        } else {
-            cb(new Error('Неподдерживаемый формат'), false);
-        }
-    },
-    limits: { fileSize: (settings.maxUploadMb || 50) * 1024 * 1024 }
-});
-
 router.get('/upload-music', isAuthenticated, (req, res) => {
     res.render('upload-music', { user: req.user });
 });
