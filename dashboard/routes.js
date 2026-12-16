@@ -427,6 +427,36 @@ router.get('/warnings', isAdmin, (req, res) => {
 });
 
 // ============= ЗАГРУЗКА МУЗЫКИ =============
+const multer = require('multer');
+
+const musicStorage = multer.diskStorage({
+    destination: (req, file, cb) => {
+        const userDir = uploadPath(req.user.id);
+        if (!fs.existsSync(userDir)) {
+            fs.mkdirSync(userDir, { recursive: true });
+        }
+        cb(null, userDir);
+    },
+    filename: (req, file, cb) => {
+        const unique = Date.now() + '-' + Math.round(Math.random() * 1E9);
+        cb(null, unique + path.extname(file.originalname));
+    }
+});
+
+const upload = multer({
+    storage: musicStorage,
+    fileFilter: (req, file, cb) => {
+        const allowed = ['.mp3', '.flac', '.wav', '.ogg', '.m4a'];
+        const ext = path.extname(file.originalname).toLowerCase();
+        if (allowed.includes(ext)) {
+            cb(null, true);
+        } else {
+            cb(new Error('Неподдерживаемый формат'), false);
+        }
+    },
+    limits: { fileSize: (settings.maxUploadMb || 50) * 1024 * 1024 }
+});
+
 router.get('/upload-music', isAuthenticated, (req, res) => {
     res.render('upload-music', { user: req.user });
 });
