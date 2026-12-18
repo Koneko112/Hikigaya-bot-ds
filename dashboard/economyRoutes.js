@@ -1,0 +1,49 @@
+/**
+ * Экономика: админские начисления/списания и аудит.
+ *
+ * Вынесено из dashboard/routes.js. Зависимости передаются явно.
+ */
+module.exports = function registerEconomyRoutes({ router, isSuperAdmin, economyManager, pushEconomyAudit, economyAuditStore }) {
+    router.post('/api/admin/economy/add', isSuperAdmin, (req, res) => {
+        const amount = Number.parseInt(req.body.amount, 10);
+        const userId = String(req.body.userId || '').trim();
+        const reason = String(req.body.reason || '').trim().slice(0, 200);
+        if (!/^\d{5,25}$/.test(userId) || !Number.isFinite(amount) || amount <= 0) {
+            return res.status(400).json({ success: false, error: 'Укажите корректный ID и сумму (больше 0)' });
+        }
+        if (amount > 1000000000) {
+            return res.status(400).json({ success: false, error: 'Слишком большая сумма' });
+        }
+        const before = economyManager.getUserBalance(userId);
+        const balance = economyManager.addBalance(userId, amount);
+        const entry = { action: 'add', by: req.user?.id, byName: req.user?.username, to: userId, amount, before, after: balance, reason: reason || null };
+        console.log('[economy] add', entry);
+        pushEconomyAudit(entry);
+        res.json({ success: true, balance, before, userId, amount });
+    });
+    
+    router.post('/api/admin/economy/remove', isSuperAdmin, (req, res) => {
+        const amount = Number.parseInt(req.body.amount, 10);
+        const userId = String(req.body.userId || '').trim();
+        const reason = String(req.body.reason || '').trim().slice(0, 200);
+        if (!/^\d{5,25}$/.test(userId) || !Number.isFinite(amount) || amount <= 0) {
+            return res.status(400).json({ success: false, error: 'Укажите корректный ID и сумму (больше 0)' });
+        }
+        if (amount > 1000000000) {
+            return res.status(400).json({ success: false, error: 'Слишком большая сумма' });
+        }
+        const before = economyManager.getUserBalance(userId);
+        const balance = economyManager.addBalance(userId, -amount);
+        const entry = { action: 'remove', by: req.user?.id, byName: req.user?.username, to: userId, amount, before, after: balance, reason: reason || null };
+        console.log('[economy] remove', entry);
+        pushEconomyAudit(entry);
+        res.json({ success: true, balance, before, userId, amount });
+    });
+    
+    router.get('/api/admin/economy/audit', isSuperAdmin, (req, res) => {
+        const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
+        const data = economyAuditStore.load();
+        const entries = Array.isArray(data.entries) ? data.entries.slice(0, limit) : [];
+        res.json({ success: true, entries });
+    });
+};
