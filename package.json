@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node bot.js",
     "dev": "node bot.js",
-    "check": "node scripts/check.js"
+    "check": "node scripts/check.js",
+    "check:encoding": "node scripts/check-encoding.js",
+    "smoke": "node scripts/smoke.js",
+    "ci": "npm run check && npm run check:encoding && npm run smoke"
   },
   "engines": {
     "node": ">=22.12.0"

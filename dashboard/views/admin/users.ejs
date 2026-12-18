@@ -133,7 +133,7 @@
             const res = await fetch('/api/admin/economy/' + action, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                body: JSON.stringify({ userId, amount })
+                body: JSON.stringify({ userId, amount, reason: 'admin panel /admin/users' })
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.success) throw new Error(data.error || 'Ошибка');
@@ -143,17 +143,27 @@
         document.querySelectorAll('.money-form').forEach((form) => {
             const userId = form.dataset.userId;
             const input = form.querySelector('.money-input');
+            let busy = false;
 
             async function run(action, amount) {
                 const n = Number(amount);
                 if (!Number.isFinite(n) || n <= 0) return setMsg(userId, 'Укажи сумму', false);
+                if (busy) return;
+                busy = true;
+                form.querySelectorAll('button').forEach((b) => { b.disabled = true; });
                 try {
                     const data = await send(userId, action, n);
                     setBalance(userId, data.balance);
-                    setMsg(userId, (action === 'add' ? '+' : '-') + n.toLocaleString('ru-RU') + ' ✓', true);
+                    const before = typeof data.before === 'number' ? data.before.toLocaleString('ru-RU') : null;
+                    const after = typeof data.balance === 'number' ? data.balance.toLocaleString('ru-RU') : null;
+                    const delta = (action === 'add' ? '+' : '-') + n.toLocaleString('ru-RU');
+                    setMsg(userId, delta + ' ✓' + (before && after ? (' (' + before + ' → ' + after + ')') : ''), true);
                     if (action === 'add' || action === 'remove') input.value = '';
                 } catch (e) {
                     setMsg(userId, e.message || 'Ошибка', false);
+                } finally {
+                    busy = false;
+                    form.querySelectorAll('button').forEach((b) => { b.disabled = false; });
                 }
             }
 

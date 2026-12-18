@@ -36,8 +36,8 @@ module.exports = {
                     inline: false
                 },
                 {
-                    name: '??? ???????????',
-                    value: '?????? ??????? ???????',
+                    name: '🖌️ Иллюстратор',
+                    value: 'Творцы визуала сервера',
                     inline: false
                 },
                 {

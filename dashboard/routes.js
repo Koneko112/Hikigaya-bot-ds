@@ -20,9 +20,27 @@ const siteLog = require('../utils/siteLog');
 const fs = require('fs');
 const path = require('path');
 
-// ============= СИСТЕМА РОЛЕЙ НА САЙТЕ =============
+// ============= MUSIC UPLOAD =============
 const siteRolesFile = dataPath('site-roles.json');
 const siteRolesStore = createStore(siteRolesFile, { roles: [], users: {} });
+
+const economyAuditFile = dataPath('economy-audit.json');
+const economyAuditStore = createStore(economyAuditFile, { entries: [] });
+function pushEconomyAudit(entry) {
+    try {
+        const data = economyAuditStore.load();
+        if (!Array.isArray(data.entries)) data.entries = [];
+        data.entries.unshift({
+            id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+            ts: new Date().toISOString(),
+            ...entry,
+        });
+        if (data.entries.length > 500) data.entries.length = 500;
+        economyAuditStore.markDirty();
+    } catch (e) {
+        console.error('[economy-audit] failed to write:', e.message);
+    }
+}
 
 function loadSiteRoles() {
     const data = siteRolesStore.get();
@@ -166,7 +184,7 @@ async function getCachedMembers(guildId) {
     }
 }
 
-// ============= ?????-?????? =============
+// ============= MUSIC UPLOAD =============
 // ============= ЗАГРУЗКА МУЗЫКИ =============
 const multer = require('multer');
 
@@ -1496,27 +1514,44 @@ router.get('/api/guild-roles', isAdmin, async (req, res) => {
 router.post('/api/admin/economy/add', isSuperAdmin, (req, res) => {
     const amount = Number.parseInt(req.body.amount, 10);
     const userId = String(req.body.userId || '').trim();
+    const reason = String(req.body.reason || '').trim().slice(0, 200);
     if (!/^\d{5,25}$/.test(userId) || !Number.isFinite(amount) || amount <= 0) {
         return res.status(400).json({ success: false, error: 'Укажите корректный ID и сумму (больше 0)' });
     }
     if (amount > 1000000000) {
         return res.status(400).json({ success: false, error: 'Слишком большая сумма' });
     }
+    const before = economyManager.getUserBalance(userId);
     const balance = economyManager.addBalance(userId, amount);
-    res.json({ success: true, balance, userId, amount });
+    const entry = { action: 'add', by: req.user?.id, byName: req.user?.username, to: userId, amount, before, after: balance, reason: reason || null };
+    console.log('[economy] add', entry);
+    pushEconomyAudit(entry);
+    res.json({ success: true, balance, before, userId, amount });
 });
 
 router.post('/api/admin/economy/remove', isSuperAdmin, (req, res) => {
     const amount = Number.parseInt(req.body.amount, 10);
     const userId = String(req.body.userId || '').trim();
+    const reason = String(req.body.reason || '').trim().slice(0, 200);
     if (!/^\d{5,25}$/.test(userId) || !Number.isFinite(amount) || amount <= 0) {
         return res.status(400).json({ success: false, error: 'Укажите корректный ID и сумму (больше 0)' });
     }
     if (amount > 1000000000) {
         return res.status(400).json({ success: false, error: 'Слишком большая сумма' });
     }
+    const before = economyManager.getUserBalance(userId);
     const balance = economyManager.addBalance(userId, -amount);
-    res.json({ success: true, balance, userId, amount });
+    const entry = { action: 'remove', by: req.user?.id, byName: req.user?.username, to: userId, amount, before, after: balance, reason: reason || null };
+    console.log('[economy] remove', entry);
+    pushEconomyAudit(entry);
+    res.json({ success: true, balance, before, userId, amount });
+});
+
+router.get('/api/admin/economy/audit', isSuperAdmin, (req, res) => {
+    const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 50));
+    const data = economyAuditStore.load();
+    const entries = Array.isArray(data.entries) ? data.entries.slice(0, limit) : [];
+    res.json({ success: true, entries });
 });
 
 router.post('/api/admin/youtube/add', isSuperAdmin, (req, res) => {

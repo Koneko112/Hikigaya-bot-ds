@@ -241,3 +241,13 @@ data/                  — рантайм-данные (JSON)
 - `data/*.json` содержит ID пользователей и балансы. Если репозиторий публичный, лучше не хранить эти файлы в git (см. комментарий в `.gitignore`).
 - Доступ к деньгам, настройкам и платным ролям имеют только `ADMIN_IDS` или роли сайта с правом `admin`.
 - Изменяющие запросы проверяются по `Origin`/`Referer`, API ограничено по частоте, включены базовые security-заголовки.
+
+
+## Checks / Проверки
+
+```bash
+npm run check          # syntax check for all JS files
+npm run check:encoding # encoding/mojibake guard
+npm run smoke          # require key modules without starting bot/server
+npm run ci             # all of the above (same as GitHub Actions)
+```
