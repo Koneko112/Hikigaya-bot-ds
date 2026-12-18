@@ -251,3 +251,5 @@ npm run check:encoding # encoding/mojibake guard
 npm run smoke          # require key modules without starting bot/server
 npm run ci             # all of the above (same as GitHub Actions)
 ```
+
+- Site sessions are stored in `data/sessions.json` (file-backed store), so logins survive Render restarts. For multi-instance deployment, move sessions to Redis/Postgres.

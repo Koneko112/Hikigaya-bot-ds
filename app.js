@@ -6,6 +6,7 @@ require('dotenv').config();
 
 const express = require('express');
 const session = require('express-session');
+const JsonSessionStore = require('./utils/sessionStore');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -162,7 +163,14 @@ if (!sessionSecret) {
     console.warn('⚠️ SESSION_SECRET не задан — сгенерирован временный. Сессии сбросятся при рестарте.');
 }
 
+const sessionStore = new JsonSessionStore({
+    ttlMs: 1000 * 60 * 60 * 24 * 7,
+});
+sessionStore.cleanup();
+
 app.use(session({
+    store: sessionStore,
+    name: process.env.SESSION_COOKIE_NAME || 'hikigaya.sid',
     secret: sessionSecret,
     resave: false,
     saveUninitialized: false,
