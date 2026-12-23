@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Команда — настройка</title>
+    <link rel="stylesheet" href="/styles.css">
+    <style>
+        .team-admin { margin-top: 16px; display:flex; flex-direction:column; gap:16px; }
+        .team-admin-card { background:#0f0f13; border:1px solid rgba(255,255,255,0.10); border-radius:16px; padding:18px; }
+        .team-admin-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; margin-bottom:14px; flex-wrap:wrap; }
+        .team-admin-head h2 { margin:0; font-size:1.1rem; }
+        .team-admin-head .key { color:#8b8b96; font-size:0.75rem; font-family:Consolas, monospace; margin-top:4px; }
+        .badge-fixed { display:inline-flex; padding:5px 10px; border-radius:999px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.1); color:#d7d7df; font-size:0.72rem; }
+        .form-grid { display:grid; grid-template-columns: 90px 1fr; gap:12px; }
+        .field { display:flex; flex-direction:column; gap:6px; }
+        .field.full { grid-column: 1 / -1; }
+        .field label { color:#8b8b96; font-size:0.78rem; }
+        .field input, .field textarea { width:100%; padding:10px 12px; border-radius:10px; border:1px solid rgba(255,255,255,0.12); background:#0a0a0d; color:#f3f3f6; font:inherit; }
+        .field textarea { min-height:90px; resize:vertical; line-height:1.4; }
+        .hint { color:#8b8b96; font-size:0.75rem; margin-top:6px; line-height:1.45; }
+        .actions { display:flex; gap:12px; align-items:center; margin-top:18px; flex-wrap:wrap; }
+        .btn-save { background:linear-gradient(180deg,#ffffff,#d7d7df); color:#09090b; border:none; padding:11px 18px; border-radius:10px; font-weight:700; cursor:pointer; }
+        .notice { padding:12px 14px; border-radius:10px; margin: 12px 0; font-size:0.9rem; }
+        .notice.ok { background:rgba(120,255,170,0.10); border:1px solid rgba(120,255,170,0.25); color:#bff0cd; }
+        .notice.err { background:rgba(255,92,92,0.10); border:1px solid rgba(255,92,92,0.25); color:#ffb3b3; }
+        @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; } .field.full { grid-column:auto; } }
+    </style>
+</head>
+<body>
+    <%- include('../partials/nav') %>
+    <div class="container">
+        <h1>🧩 Команда — настройка</h1>
+        <p><a href="/admin" style="color:#8b8b96;">← Назад</a> · <a href="/team" style="color:#8b8b96;" target="_blank">Открыть /team</a></p>
+        <p style="color:#8b8b96; max-width:860px;">Здесь настраиваются названия/описания и Discord-роли для автоподбора на странице <code>/team</code>. Фиксированные участники (владелец, админ стафа, администратор) защищены от случайной поломки.</p>
+
+        <% if (saved) { %><div class="notice ok">Сохранено. Страница /team обновится при следующей загрузке.</div><% } %>
+        <% if (error) { %><div class="notice err"><%= error %></div><% } %>
+
+        <form method="POST" action="/api/admin/team" class="team-admin">
+            <% order.forEach((key) => { const role = team[key] || {}; const fixed = fixedKeys.includes(key); const manual = (role.members || []).map(m => [m.id, m.role || '', m.name || ''].filter(Boolean).join(' | ')).join('\n'); %>
+                <section class="team-admin-card">
+                    <div class="team-admin-head">
+                        <div>
+                            <h2><%= role.icon || '👤' %> <%= role.name || key %></h2>
+                            <div class="key">ключ: <%= key %></div>
+                        </div>
+                        <% if (fixed) { %><span class="badge-fixed">фиксированные участники</span><% } %>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="field">
+                            <label>Иконка</label>
+                            <input name="roles[<%= key %>][icon]" value="<%= role.icon || '' %>" maxlength="8" placeholder="💻">
+                        </div>
+                        <div class="field">
+                            <label>Название</label>
+                            <input name="roles[<%= key %>][name]" value="<%= role.name || '' %>" maxlength="60" placeholder="Название роли">
+                        </div>
+                        <div class="field full">
+                            <label>Описание</label>
+                            <input name="roles[<%= key %>][description]" value="<%= role.description || '' %>" maxlength="200" placeholder="Короткое описание">
+                        </div>
+                        <div class="field full">
+                            <label>Discord-роли для автоподбора (через запятую)</label>
+                            <input name="roles[<%= key %>][discordRoleNames]" value="<%= (role.discordRoleNames || []).join(', ') %>" placeholder="Модератор, Moderator, Mod">
+                            <div class="hint">Бот покажет на /team участников, у которых в Discord есть одна из этих ролей. Названия сравниваются мягко (по вхождению), но лучше указать точное имя роли.</div>
+                        </div>
+                        <div class="field full">
+                            <label>Ручные участники (по одному на строку: <code>ID | подпись | имя</code>)</label>
+                            <textarea name="roles[<%= key %>][manualMembers]" <%= fixed ? 'readonly' : '' %> placeholder="629216255873908736 | Разработчик / Владелец"><%= manual %></textarea>
+                            <div class="hint"><% if (fixed) { %>Эта секция фиксирована кодом по твоим правилам, чтобы случайно не пропали владелец/админы.<% } else { %>Можно оставить пустым — тогда секция заполнится только по Discord-ролям. Для ручного добавления достаточно ID.<% } %></div>
+                        </div>
+                    </div>
+                </section>
+            <% }) %>
+
+            <div class="actions">
+                <button type="submit" class="btn-save">Сохранить</button>
+                <span style="color:#8b8b96; font-size:0.82rem;">Сохраняется в <code>data/team.json</code>.</span>
+            </div>
+        </form>
+    </div>
+</body>
+</html>

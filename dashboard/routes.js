@@ -1770,7 +1770,7 @@ router.post('/api/admin/remove-role-purchase', isSuperAdmin, async (req, res) =>
     }
 });
 // ====== СТРАНИЦА КОМАНДЫ ======
-require('./teamPage')({ router, dataPath, readJson, settings, getCachedMembers });
+require('./teamPage')({ router, dataPath, readJson, writeJson, settings, getCachedMembers, isSuperAdmin });
 
 router.get('/verify-page', (req, res) => {
     res.sendFile(path.join(__dirname, '..', 'verify-site', 'index.html'));
