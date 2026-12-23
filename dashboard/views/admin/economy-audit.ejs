@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Аудит экономики</title>
+    <link rel="stylesheet" href="/styles.css">
+    <style>
+        .audit-wrap { margin-top: 16px; }
+        .audit-toolbar { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin:14px 0 18px; }
+        .audit-search { flex:1; min-width:240px; padding:12px 14px; border-radius:10px; border:1px solid rgba(255,255,255,0.12); background:#0a0a0d; color:#f3f3f6; }
+        .audit-meta { color:#8b8b96; font-size:0.85rem; white-space:nowrap; }
+        .audit-table { width:100%; border-collapse:collapse; background:#0f0f13; border-radius:16px; overflow:hidden; border:1px solid rgba(255,255,255,0.10); }
+        .audit-table th { padding:12px 14px; text-align:left; background:rgba(255,255,255,0.055); color:#8b8b96; font-size:0.76rem; letter-spacing:.6px; text-transform:uppercase; }
+        .audit-table td { padding:12px 14px; border-bottom:1px solid rgba(255,255,255,0.08); vertical-align:middle; }
+        .audit-table tr:hover td { background: rgba(255,255,255,0.02); }
+        .pill { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:999px; font-weight:700; font-size:0.78rem; border:1px solid rgba(255,255,255,0.1); }
+        .pill.add { background:rgba(120,255,170,0.10); color:#bff0cd; border-color:rgba(120,255,170,0.25); }
+        .pill.remove { background:rgba(255,92,92,0.10); color:#ffb3b3; border-color:rgba(255,92,92,0.25); }
+        .mono { font-family: Consolas, monospace; color:#a6a6b3; font-size:0.78rem; word-break:break-word; }
+        .muted { color:#8b8b96; }
+        .amount { font-weight:700; }
+        .delta-pos { color:#bff0cd; }
+        .delta-neg { color:#ffb3b3; }
+        .empty { padding:28px; text-align:center; color:#8b8b96; background:#0f0f13; border:1px solid rgba(255,255,255,0.10); border-radius:16px; }
+        @media (max-width: 980px) {
+            .audit-table, .audit-table tbody, .audit-table tr, .audit-table td { display:block; width:100%; }
+            .audit-table thead { display:none; }
+            .audit-table tr { border-bottom:1px solid rgba(255,255,255,0.08); padding:8px 0; }
+            .audit-table td { border:none; padding:8px 14px; }
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/nav') %>
+    <div class="container">
+        <h1>📜 Аудит экономики</h1>
+        <p><a href="/admin" style="color:#8b8b96;">← Назад</a> · <a href="/admin/users" style="color:#8b8b96;">Пользователи</a></p>
+
+        <div class="audit-wrap">
+            <div class="audit-toolbar">
+                <input id="auditSearch" class="audit-search" type="search" placeholder="Поиск по ID, имени, причине..." autocomplete="off">
+                <div class="audit-meta">Показано: <span id="auditCount"><%= entries.length %></span> / <%= entries.length %> (лимит <%= limit %>)</div>
+            </div>
+
+            <% if (!entries.length) { %>
+                <div class="empty">Пока записей нет. Они появятся после выдачи/списания монет в админке.</div>
+            <% } else { %>
+                <div style="overflow-x:auto;">
+                    <table class="audit-table">
+                        <thead>
+                            <tr>
+                                <th>Когда</th>
+                                <th>Действие</th>
+                                <th>Кому</th>
+                                <th>Сумма</th>
+                                <th>Баланс</th>
+                                <th>Кто</th>
+                                <th>Причина</th>
+                            </tr>
+                        </thead>
+                        <tbody id="auditBody">
+                            <% entries.forEach((e) => { 
+                                const isAdd = e.action === 'add';
+                                const when = e.ts ? new Date(e.ts) : null;
+                                const whenText = when && !isNaN(when) ? when.toLocaleString('ru-RU') : (e.ts || '—');
+                                const amount = Number(e.amount || 0);
+                                const before = Number(e.before || 0);
+                                const after = Number(e.after || 0);
+                                const who = e.byName ? (e.byName + ' (' + e.by + ')') : (e.by || '—');
+                                const hay = [e.to, e.by, e.byName, e.reason, e.action, whenText].filter(Boolean).join(' ').toLowerCase();
+                            %>
+                                <tr class="audit-row" data-search="<%= hay.replace(/"/g, '&quot;') %>">
+                                    <td><span class="muted"><%= whenText %></span></td>
+                                    <td>
+                                        <span class="pill <%= isAdd ? 'add' : 'remove' %>"><%= isAdd ? '+ Выдача' : '− Списание' %></span>
+                                    </td>
+                                    <td><span class="mono"><%= e.to || '—' %></span></td>
+                                    <td class="amount <%= isAdd ? 'delta-pos' : 'delta-neg' %>"><%= isAdd ? '+' : '-' %><%= amount.toLocaleString('ru-RU') %></td>
+                                    <td>
+                                        <span class="muted"><%= before.toLocaleString('ru-RU') %></span>
+                                        <span class="muted">→</span>
+                                        <strong><%= after.toLocaleString('ru-RU') %></strong>
+                                    </td>
+                                    <td><span class="mono"><%= who %></span></td>
+                                    <td><%= e.reason ? e.reason : '—' %></td>
+                                </tr>
+                            <% }) %>
+                        </tbody>
+                    </table>
+                </div>
+            <% } %>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        const search = document.getElementById('auditSearch');
+        const rows = Array.from(document.querySelectorAll('.audit-row'));
+        const count = document.getElementById('auditCount');
+        if (!search) return;
+        function apply() {
+            const q = String(search.value || '').trim().toLowerCase();
+            let visible = 0;
+            rows.forEach((row) => {
+                const ok = !q || (row.dataset.search || '').includes(q);
+                row.style.display = ok ? '' : 'none';
+                if (ok) visible++;
+            });
+            if (count) count.textContent = String(visible);
+        }
+        search.addEventListener('input', apply);
+    })();
+    </script>
+</body>
+</html>

@@ -19,6 +19,7 @@
         .balance-pill { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:999px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.1); font-weight:700; }
         .money-form { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
         .money-input { width:120px; padding:9px 10px; background:#060608; border:1px solid rgba(255,255,255,0.10); color:#f3f3f6; border-radius:8px; }
+        .reason-input { width:180px; padding:9px 10px; background:#060608; border:1px solid rgba(255,255,255,0.10); color:#f3f3f6; border-radius:8px; }
         .money-btn { border:none; padding:9px 12px; border-radius:8px; cursor:pointer; font-weight:700; min-width:40px; }
         .money-btn.plus { background:linear-gradient(180deg,#ffffff,#d8ffe9); color:#09090b; }
         .money-btn.minus { background:rgba(255,92,92,0.14); color:#ffb3b3; border:1px solid rgba(255,92,92,0.28); }
@@ -41,7 +42,7 @@
     <%- include('../partials/nav') %>
     <div class="container">
         <h1>👥 Управление пользователями</h1>
-        <p><a href="/admin" style="color: #8b8b96;">← Назад</a></p>
+        <p><a href="/admin" style="color: #8b8b96;">← Назад</a> · <a href="/admin/economy-audit" style="color:#8b8b96;">Аудит экономики</a></p>
 
         <div class="users-wrap">
             <div class="users-toolbar">
@@ -80,6 +81,7 @@
                                 <td>
                                     <div class="money-form" data-user-id="<%= u.id %>">
                                         <input class="money-input" type="number" min="1" step="1" placeholder="Сумма">
+                                        <input class="reason-input" type="text" maxlength="200" placeholder="Причина (необязательно)">
                                         <button type="button" class="money-btn plus" data-action="add">+</button>
                                         <button type="button" class="money-btn minus" data-action="remove">−</button>
                                         <div class="money-quick">
@@ -129,11 +131,11 @@
             if (el) el.textContent = Number(value || 0).toLocaleString('ru-RU');
         }
 
-        async function send(userId, action, amount) {
+        async function send(userId, action, amount, reason) {
             const res = await fetch('/api/admin/economy/' + action, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                body: JSON.stringify({ userId, amount, reason: 'admin panel /admin/users' })
+                body: JSON.stringify({ userId, amount, reason: reason || 'admin panel /admin/users' })
             });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || !data.success) throw new Error(data.error || 'Ошибка');
@@ -143,6 +145,7 @@
         document.querySelectorAll('.money-form').forEach((form) => {
             const userId = form.dataset.userId;
             const input = form.querySelector('.money-input');
+            const reasonInput = form.querySelector('.reason-input');
             let busy = false;
 
             async function run(action, amount) {
@@ -152,7 +155,8 @@
                 busy = true;
                 form.querySelectorAll('button').forEach((b) => { b.disabled = true; });
                 try {
-                    const data = await send(userId, action, n);
+                    const reason = reasonInput ? reasonInput.value.trim() : '';
+                    const data = await send(userId, action, n, reason);
                     setBalance(userId, data.balance);
                     const before = typeof data.before === 'number' ? data.before.toLocaleString('ru-RU') : null;
                     const after = typeof data.balance === 'number' ? data.balance.toLocaleString('ru-RU') : null;

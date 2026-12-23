@@ -46,4 +46,12 @@ module.exports = function registerEconomyRoutes({ router, isSuperAdmin, economyM
         const entries = Array.isArray(data.entries) ? data.entries.slice(0, limit) : [];
         res.json({ success: true, entries });
     });
+
+    // Страница аудита экономики (кто/кому/сколько/почему).
+    router.get('/admin/economy-audit', isSuperAdmin, (req, res) => {
+        const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+        const data = economyAuditStore.load();
+        const entries = Array.isArray(data.entries) ? data.entries.slice(0, limit) : [];
+        res.render('admin/economy-audit', { user: req.user, entries, limit });
+    });
 };
