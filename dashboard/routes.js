@@ -794,7 +794,18 @@ router.get('/invite/:code', (req, res) => {
 router.get('/admin', isAdmin, (req, res) => {
     const users = economyManager.getAllUsers();
     const totalBalance = users.reduce((sum, u) => sum + (u.balance || 0), 0);
-    res.render('admin/dashboard', { user: req.user, stats: { totalUsers: users.length, totalBalance } });
+
+    let recentEconomy = [];
+    try {
+        const audit = economyAuditStore.load();
+        recentEconomy = Array.isArray(audit.entries) ? audit.entries.slice(0, 5) : [];
+    } catch {}
+
+    res.render('admin/dashboard', {
+        user: req.user,
+        stats: { totalUsers: users.length, totalBalance },
+        recentEconomy,
+    });
 });
 
 router.get('/admin/users', isAdmin, async (req, res) => {

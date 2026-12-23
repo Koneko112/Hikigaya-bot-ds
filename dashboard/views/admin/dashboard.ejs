@@ -75,6 +75,15 @@
             color: #8b8b96;
             font-size: 0.8rem;
         }
+        .recent-box { margin-top: 26px; background:#0f0f13; border:1px solid rgba(255,255,255,0.10); border-radius:14px; padding:16px; }
+        .recent-head { display:flex; justify-content:space-between; gap:10px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
+        .recent-head h2 { margin:0; font-size:1rem; }
+        .recent-list { display:flex; flex-direction:column; gap:8px; }
+        .recent-item { display:flex; justify-content:space-between; gap:12px; padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.06); font-size:0.85rem; }
+        .recent-main { min-width:0; }
+        .recent-sub { color:#8b8b96; font-size:0.74rem; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+        .delta-pos { color:#bff0cd; font-weight:700; white-space:nowrap; }
+        .delta-neg { color:#ffb3b3; font-weight:700; white-space:nowrap; }
         @media (max-width: 500px) {
             .admin-grid {
                 grid-template-columns: repeat(2, 1fr);
@@ -185,6 +194,34 @@
                 <div class="desc">Конфигурация бота</div>
                 <span class="badge">Система</span>
             </a>
+        </div>
+
+        <div class="recent-box">
+            <div class="recent-head">
+                <h2>Последние действия с экономикой</h2>
+                <a href="/admin/economy-audit" style="color:#8b8b96; font-size:0.85rem;">Открыть весь аудит →</a>
+            </div>
+            <% if (!recentEconomy || !recentEconomy.length) { %>
+                <div style="color:#8b8b96; font-size:0.85rem;">Пока пусто. Записи появятся после выдачи/списания монет.</div>
+            <% } else { %>
+                <div class="recent-list">
+                    <% recentEconomy.forEach((e) => { 
+                        const isAdd = e.action === 'add';
+                        const when = e.ts ? new Date(e.ts) : null;
+                        const whenText = when && !isNaN(when) ? when.toLocaleString('ru-RU') : '';
+                        const amount = Number(e.amount || 0).toLocaleString('ru-RU');
+                        const who = e.byName || e.by || 'админ';
+                    %>
+                        <div class="recent-item">
+                            <div class="recent-main">
+                                <div><strong><%= who %></strong> → <span class="muted"><%= e.to %></span></div>
+                                <div class="recent-sub"><%= whenText %><%= e.reason ? (' · ' + e.reason) : '' %></div>
+                            </div>
+                            <div class="<%= isAdd ? 'delta-pos' : 'delta-neg' %>"><%= isAdd ? '+' : '-' %><%= amount %></div>
+                        </div>
+                    <% }) %>
+                </div>
+            <% } %>
         </div>
     </div>
 </body>
