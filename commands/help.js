@@ -53,6 +53,7 @@ const USAGE = {
     userinfo: '!userinfo [@user]',
     status: '!status',
     poll: '!poll \u0412\u043E\u043F\u0440\u043E\u0441 | \u0432\u0430\u0440\u0438\u0430\u043D\u0442 1 | \u0432\u0430\u0440\u0438\u0430\u043D\u0442 2',
+    remind: '!remind 10m \u0442\u0435\u043A\u0441\u0442 | list | remove <id>',
     warn: '!warn @user <причина>',
     unwarn: '!unwarn @user',
     mute: '!mute @user <10m/1h/1d> [причина]',

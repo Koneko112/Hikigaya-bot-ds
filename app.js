@@ -21,6 +21,7 @@ const { buildSiteChrome } = require('./utils/siteChrome');
 const { flushAll } = require('./utils/jsonStore');
 const paidRoles = require('./config/paidRolesManager');
 const cosmeticRoles = require('./config/cosmeticRolesManager');
+const reminders = require('./utils/reminders');
 
 if (ffmpeg) process.env.FFMPEG_PATH = ffmpeg;
 console.log('📦 FFmpeg path:', ffmpeg || 'не найден');
@@ -380,6 +381,13 @@ function onReady() {
         console.error('Не удалось зарегистрировать слеш-команды:', error.message);
     }
 
+    // Напоминания (!remind) — поднимаем из data/reminders.json после рестарта.
+    try {
+        reminders.init(client);
+    } catch (error) {
+        console.error('Не удалось инициализировать напоминания:', error.message);
+    }
+
     // YouTube отслеживание (каждые 5 минут)
     setInterval(() => {
         checkYouTubeRSS(client).catch((error) => console.error('YouTube:', error.message));
@@ -404,6 +412,7 @@ async function shutdown(signal) {
     console.log(`\n🛑 Получен ${signal}, завершаю работу...`);
 
     try {
+        reminders.stopAll();
         flushAll();
         // Успеваем дописать изменения в облако до выхода.
         await require('./utils/cloudStore').flushPending(8000);

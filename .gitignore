@@ -19,6 +19,7 @@ logs/
 data/*.tmp
 data/economy-audit.json
 data/sessions.json
+data/reminders.json
 
 # Рантайм-данные (содержат ID пользователей и балансы).
 # Раскомментируй, если хочешь, чтобы они не попадали в git.
