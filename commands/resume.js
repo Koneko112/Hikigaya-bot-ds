@@ -2,7 +2,7 @@ const music = require('../utils/musicManager');
 
 module.exports = {
     name: 'resume',
-    aliases: ['продолжить', 'плей'],
+    aliases: ['продолжить', 'continue', 'unpause'],
     description: 'Продолжить воспроизведение после паузы',
     async execute(message) {
         const resumed = music.resume(message.guildId);
