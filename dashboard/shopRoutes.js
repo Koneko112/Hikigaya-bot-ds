@@ -4,25 +4,28 @@
  * Вынесено из dashboard/routes.js. Зависимости передаются явно.
  */
 module.exports = function registerShopRoutes({ router, isAuthenticated, shopManager, economyManager, cosmeticRoles, settings }) {
+    function eco(req){ return economyManager.forGuild(req.guildId || settings.defaultGuildId || settings.guildId); }
+    function shop(req){ return shopManager.forGuild ? shopManager.forGuild(req.guildId || settings.defaultGuildId || settings.guildId) : shopManager; }
+    function cosmetics(req){ return cosmeticRoles.forGuild ? cosmeticRoles.forGuild(req.guildId || settings.defaultGuildId || settings.guildId) : cosmeticRoles; }
     router.post('/api/shop/buy', isAuthenticated, (req, res) => {
         const userId = req.user.id;
-        const item = shopManager.getItem(req.body.itemId);
+        const item = shop(req).getItem(req.body.itemId);
         if (!item) return res.redirect('/shop?error=Товар не найден');
     
         // Атомарно: либо списали и выдали, либо не хватило денег.
-        if (!economyManager.trySpend(userId, item.price)) {
+        if (!eco(req).trySpend(userId, item.price)) {
             return res.redirect('/shop?error=Недостаточно средств');
         }
     
         try {
-            economyManager.addToInventory(userId, {
+            eco(req).addToInventory(userId, {
                 id: item.id,
                 name: item.name,
                 price: item.price,
                 purchasedAt: new Date().toISOString(),
             });
         } catch (error) {
-            economyManager.addBalance(userId, item.price);
+            eco(req).addBalance(userId, item.price);
             console.error('Не удалось выдать предмет:', error);
             return res.redirect('/shop?error=Ошибка выдачи предмета');
         }
@@ -41,7 +44,7 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
                 return res.redirect('/shop?error=' + encodeURIComponent('Роль не найдена в магазине'));
             }
             
-            const guildId = settings.guildId;
+            const guildId = req.guildId || settings.defaultGuildId || settings.guildId;
             const guild = global.discordClient?.guilds.cache.get(guildId);
             if (!guild) {
                 if ((req.headers.accept||'').includes('application/json')) return res.json({ success: false, error: 'Сервер не найден' });
@@ -66,7 +69,7 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
             }
     
             // Списываем до выдачи, но при ошибке возвращаем деньги.
-            if (!economyManager.trySpend(userId, roleData.price)) {
+            if (!eco(req).trySpend(userId, roleData.price)) {
                 if ((req.headers.accept||'').includes('application/json')) return res.json({ success: false, error: `Недостаточно средств! Нужно ${roleData.price} монет` });
                 return res.redirect('/shop?error=' + encodeURIComponent('Недостаточно средств! Нужно ' + roleData.price + ' монет'));
             }
@@ -74,7 +77,7 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
             try {
                 await member.roles.add(role);
             } catch (error) {
-                economyManager.addBalance(userId, roleData.price);
+                eco(req).addBalance(userId, roleData.price);
                 throw error;
             }
     
@@ -117,17 +120,17 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
         try {
             const userId = String(req.user.id);
             const planId = String(req.body.planId || '').trim();
-            const plan = cosmeticRoles.getPlan(planId);
+            const plan = cosmetics(req).getPlan(planId);
             if (!plan) return res.status(400).json({ success: false, error: 'Тариф не найден' });
     
-            const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+            const guild = global.discordClient?.guilds.cache.get(req.guildId || settings.defaultGuildId || settings.guildId);
             if (!guild) return res.status(500).json({ success: false, error: 'Сервер Discord не найден' });
             const member = await guild.members.fetch(userId).catch(() => null);
             if (!member) return res.status(404).json({ success: false, error: 'Участник не найден на сервере' });
     
-            const active = cosmeticRoles.getActivePurchase(userId, planId);
+            const active = cosmetics(req).getActivePurchase(userId, planId);
             const price = plan.price;
-            if (!economyManager.trySpend(userId, price)) {
+            if (!eco(req).trySpend(userId, price)) {
                 return res.status(400).json({ success: false, error: `Недостаточно монет. Нужно ${price.toLocaleString('ru-RU')}` });
             }
     
@@ -141,13 +144,13 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
                 });
                 await member.roles.add(role, 'Магазин: покупка/продление косметической роли');
             } catch (error) {
-                economyManager.addBalance(userId, price);
+                eco(req).addBalance(userId, price);
                 throw error;
             }
     
             const base = active ? new Date(active.expiresAt).getTime() : Date.now();
-            const expiresAt = new Date(Math.max(base, Date.now()) + cosmeticRoles.MONTH_MS).toISOString();
-            cosmeticRoles.setPurchase(userId, {
+            const expiresAt = new Date(Math.max(base, Date.now()) + cosmetics(req).MONTH_MS).toISOString();
+            cosmetics(req).setPurchase(userId, {
                 planId: plan.id,
                 roleId: role.id,
                 roleName: role.name,
@@ -163,7 +166,7 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
                     ? `Роль "${plan.name}" продлена на 30 дней.`
                     : `Роль "${plan.name}" куплена на 30 дней!`,
                 expiresAt,
-                balance: economyManager.getUserBalance(userId),
+                balance: eco(req).getUserBalance(userId),
             });
         } catch (error) {
             console.error('Ошибка покупки косметической роли:', error);
@@ -174,8 +177,8 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
     router.post('/api/shop/buy-personal-role', isAuthenticated, async (req, res) => {
         try {
             const userId = String(req.user.id);
-            const name = cosmeticRoles.sanitizeRoleName(req.body.name);
-            const color = cosmeticRoles.parseHexColor(req.body.color);
+            const name = cosmetics(req).sanitizeRoleName(req.body.name);
+            const color = cosmetics(req).parseHexColor(req.body.color);
             if (!name || name.length < 2) {
                 return res.status(400).json({ success: false, error: 'Название роли: 2–24 символа' });
             }
@@ -183,14 +186,14 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
                 return res.status(400).json({ success: false, error: 'Выбери корректный цвет' });
             }
     
-            const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+            const guild = global.discordClient?.guilds.cache.get(req.guildId || settings.defaultGuildId || settings.guildId);
             if (!guild) return res.status(500).json({ success: false, error: 'Сервер Discord не найден' });
             const member = await guild.members.fetch(userId).catch(() => null);
             if (!member) return res.status(404).json({ success: false, error: 'Участник не найден на сервере' });
     
-            const active = cosmeticRoles.getActivePersonal(userId);
-            const price = cosmeticRoles.PERSONAL_PRICE;
-            if (!economyManager.trySpend(userId, price)) {
+            const active = cosmetics(req).getActivePersonal(userId);
+            const price = cosmetics(req).PERSONAL_PRICE;
+            if (!eco(req).trySpend(userId, price)) {
                 return res.status(400).json({ success: false, error: `Недостаточно монет. Нужно ${price.toLocaleString('ru-RU')}` });
             }
     
@@ -205,13 +208,13 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
                 });
                 await member.roles.add(role, 'Магазин: личная роль');
             } catch (error) {
-                economyManager.addBalance(userId, price);
+                eco(req).addBalance(userId, price);
                 throw error;
             }
     
             const base = active ? new Date(active.expiresAt).getTime() : Date.now();
-            const expiresAt = new Date(Math.max(base, Date.now()) + cosmeticRoles.PERSONAL_DURATION_MS).toISOString();
-            cosmeticRoles.setPersonal(userId, {
+            const expiresAt = new Date(Math.max(base, Date.now()) + cosmetics(req).PERSONAL_DURATION_MS).toISOString();
+            cosmetics(req).setPersonal(userId, {
                 roleId: role.id,
                 name: roleName,
                 color,
@@ -225,7 +228,7 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
                 success: true,
                 message: active ? 'Личная роль продлена на 30 дней.' : 'Личная роль создана и выдана на 30 дней!',
                 expiresAt,
-                balance: economyManager.getUserBalance(userId),
+                balance: eco(req).getUserBalance(userId),
                 role: { id: role.id, name: role.name, color: cosmeticRoles.colorHex(color) },
             });
         } catch (error) {

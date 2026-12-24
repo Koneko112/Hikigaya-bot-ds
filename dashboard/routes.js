@@ -137,25 +137,23 @@ function isSuperAdmin(req, res, next) {
 }
 
 // ============= КЕШ УЧАСТНИКОВ =============
-let membersCache = {
-    data: null,
-    timestamp: 0,
-    ttl: 60000
-};
+const membersCacheMap = new Map(); // guildId -> {data,timestamp,ttl}
 
 async function getCachedMembers(guildId) {
+    const gid = String(guildId || settings.defaultGuildId || settings.guildId);
     const now = Date.now();
-    if (Array.isArray(membersCache.data) && membersCache.data.length > 0 && (now - membersCache.timestamp) < membersCache.ttl) {
-        return membersCache.data;
+    const cached = membersCacheMap.get(gid);
+    if (cached && Array.isArray(cached.data) && cached.data.length > 0 && (now - cached.timestamp) < cached.ttl) {
+        return cached.data;
     }
 
     try {
         const client = global.discordClient;
-        if (!client) return membersCache.data || [];
+        if (!client) return (cached && cached.data) || [];
 
-        let guild = client.guilds.cache.get(guildId);
-        if (!guild) guild = await client.guilds.fetch(guildId).catch(() => null);
-        if (!guild) return membersCache.data || [];
+        let guild = client.guilds.cache.get(gid);
+        if (!guild) guild = await client.guilds.fetch(gid).catch(() => null);
+        if (!guild) return (cached && cached.data) || [];
 
         await guild.members.fetch();
         const members = guild.members.cache
@@ -217,6 +215,20 @@ const upload = multer({
 });
 
 // ============= МАРШРУТЫ =============
+// Контекст активного сервера: все менеджеры данных работают с выбранным guildId.
+router.use((req, res, next) => {
+    const gid = String(req.guildId || settings.defaultGuildId || settings.guildId);
+    req.gid = gid;
+    req.eco = economyManager.forGuild ? economyManager.forGuild(gid) : economyManager;
+    req.cfg = configManager.forGuild ? configManager.forGuild(gid) : configManager;
+    req.shop = shopManager.forGuild ? shopManager.forGuild(gid) : shopManager;
+    req.paidRoles = paidRoles.forGuild ? paidRoles.forGuild(gid) : paidRoles;
+    req.cosmetics = cosmeticRoles.forGuild ? cosmeticRoles.forGuild(gid) : cosmeticRoles;
+    req.referrals = referralsManager.forGuild ? referralsManager.forGuild(gid) : referralsManager;
+    req.automod = automodManager.forGuild ? automodManager.forGuild(gid) : automodManager;
+    next();
+});
+
 // Логи сайта: вход, просмотры страниц, открытие админки и действия в ней.
 router.use(siteLog.middleware);
 
@@ -380,13 +392,14 @@ function defaultAvatar(userId) {
 let directoryMembersCache = { data: null, timestamp: 0, ttl: 60000 };
 
 /** Участники Discord с ролями в виде массива (для каталога). */
-async function getDirectoryMembers() {
+async function getDirectoryMembers(guildId) {
+    const gid = String(guildId || settings.defaultGuildId || settings.guildId);
     const now = Date.now();
-    if (directoryMembersCache.data && (now - directoryMembersCache.timestamp) < directoryMembersCache.ttl) {
+    if (directoryMembersCache.guildId === gid && directoryMembersCache.data && (now - directoryMembersCache.timestamp) < directoryMembersCache.ttl) {
         return directoryMembersCache.data;
     }
 
-    const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+    const guild = global.discordClient?.guilds.cache.get(gid) || await global.discordClient?.guilds.fetch(gid).catch(() => null);
     if (!guild) return [];
 
     try {
@@ -416,7 +429,7 @@ async function getDirectoryMembers() {
                 })),
         }));
 
-    directoryMembersCache = { data: list, timestamp: now, ttl: directoryMembersCache.ttl };
+    directoryMembersCache = { guildId: gid, data: list, timestamp: now, ttl: directoryMembersCache.ttl };
     return list;
 }
 
@@ -424,10 +437,10 @@ async function getDirectoryMembers() {
  * Сводим вместе всех, кого знает сайт: участников Discord, экономику,
  * профили и роли сайта. Получается один список без дублей.
  */
-async function buildMembersDirectory() {
+async function buildMembersDirectory(guildId) {
     const rolesData = loadSiteRoles();
-    const guildMembers = await getDirectoryMembers();
-    const economyUsers = economyManager.getAllUsers();
+    const guildMembers = await getDirectoryMembers(guildId);
+    const economyUsers = economyManager.forGuild(guildId).getAllUsers();
     const profiles = siteSettings.getSettings().profiles || {};
     const byId = new Map();
 
@@ -504,15 +517,15 @@ async function buildProfileView(userId, options = {}) {
     const isSelf = Boolean(options.isSelf);
     const previousProfile = siteSettings.getProfile(userId);
     const profile = isSelf ? siteSettings.touchProfile(userId) : previousProfile;
-    const overview = await getProfileOverview(userId, settings.guildId);
+    const overview = await getProfileOverview(userId, (req.guildId || settings.defaultGuildId || settings.guildId));
     const userStats = require('../commands/profile').getUserStats(userId);
-    const userInventory = economyManager.getInventory(userId);
-    const userData = economyManager.getUserData(userId);
+    const userInventory = req.eco.getInventory(userId);
+    const userData = req.eco.getUserData(userId);
 
     return {
         profile,
         overview,
-        balance: economyManager.getUserBalance(userId) || 0,
+        balance: req.eco.getUserBalance(userId) || 0,
         totalEarned: userData.total_earned || 0,
         totalSpent: userData.total_spent || 0,
         messages: userStats.messages || 0,
@@ -554,9 +567,9 @@ function targetUserFor(userId, overview) {
 // ============= ЗАГРУЗКА МУЗЫКИ =============
 
 router.get('/', (req, res) => {
-    const users = economyManager.getAllUsers();
+    const users = req.eco.getAllUsers();
     const totalBalance = users.reduce((sum, entry) => sum + Number(entry.balance || 0), 0);
-    const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+    const guild = global.discordClient?.guilds.cache.get((req.guildId || settings.defaultGuildId || settings.guildId));
     res.render('index', {
         user: req.user,
         stats: {
@@ -599,14 +612,14 @@ router.get('/logout', (req, res) => {
 });
 
 router.get('/dashboard', isAuthenticated, (req, res) => {
-    const config = configManager.getConfig();
-    const users = economyManager.getAllUsers();
+    const config = req.cfg.getConfig();
+    const users = req.eco.getAllUsers();
     const canAdmin = settings.isAdmin(req.user.id)
         || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(req.user.id, permission));
-    const balance = economyManager.getUserBalance(req.user.id) || 0;
+    const balance = req.eco.getUserBalance(req.user.id) || 0;
     const userStats = require('../commands/profile').getUserStats(req.user.id);
     const totalBalance = users.reduce((sum, entry) => sum + Number(entry.balance || 0), 0);
-    const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+    const guild = global.discordClient?.guilds.cache.get((req.guildId || settings.defaultGuildId || settings.guildId));
 
     res.render('dashboard', {
         user: req.user,
@@ -658,7 +671,7 @@ router.get('/profile', isAuthenticated, async (req, res) => {
 
 router.get('/members', isAuthenticated, async (req, res) => {
     try {
-        const members = await buildMembersDirectory();
+        const members = await buildMembersDirectory(req.guildId || settings.defaultGuildId || settings.guildId);
         const canManage = settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'admin');
         const stats = {
             total: members.length,
@@ -720,10 +733,10 @@ router.get('/members/:userId', isAuthenticated, async (req, res) => {
 
 router.get('/shop', isAuthenticated, async (req, res) => {
     try {
-        const shop = shopManager.getShop();
-        const balance = economyManager.getUserBalance(req.user.id);
+        const shop = req.shop.getShop();
+        const balance = req.eco.getUserBalance(req.user.id);
 
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         const guild = global.discordClient?.guilds.cache.get(guildId);
         let userRoles = [];
         if (guild) {
@@ -733,11 +746,11 @@ router.get('/shop', isAuthenticated, async (req, res) => {
             } catch (e) {}
         }
 
-        const cosmeticPlans = cosmeticRoles.getPlans().map((plan) => {
-            const purchase = cosmeticRoles.getActivePurchase(req.user.id, plan.id);
+        const cosmeticPlans = req.cosmetics.getPlans().map((plan) => {
+            const purchase = req.cosmetics.getActivePurchase(req.user.id, plan.id);
             return { ...plan, purchase };
         });
-        const personal = cosmeticRoles.getActivePersonal(req.user.id);
+        const personal = req.cosmetics.getActivePersonal(req.user.id);
 
         res.render('shop', {
             user: req.user,
@@ -747,7 +760,7 @@ router.get('/shop', isAuthenticated, async (req, res) => {
             userRoles: userRoles,
             cosmeticPlans,
             personal,
-            cosmeticPersonalPrice: cosmeticRoles.PERSONAL_PRICE,
+            cosmeticPersonalPrice: req.cosmetics.PERSONAL_PRICE,
         });
     } catch (error) {
         console.error('Ошибка загрузки магазина:', error);
@@ -761,8 +774,8 @@ router.get('/youtube', isAuthenticated, (req, res) => {
 });
 
 router.get('/referrals', isAuthenticated, (req, res) => {
-    const userRef = referralsManager.getUser(req.user.id);
-    const code = referralsManager.ensureCode(req.user.id);
+    const userRef = req.referrals.getUser(req.user.id);
+    const code = req.referrals.ensureCode(req.user.id);
     const inviteLink = `${req.protocol}://${req.get('host')}/invite/${code}`;
 
     res.render('referrals', {
@@ -776,7 +789,7 @@ router.get('/referrals', isAuthenticated, (req, res) => {
 });
 
 router.get('/invite/:code', (req, res) => {
-    const found = referralsManager.findByCode(req.params.code);
+    const found = req.referrals.findByCode(req.params.code);
     if (!found) {
         return res.status(404).send('Неверный код приглашения');
     }
@@ -792,7 +805,7 @@ router.get('/invite/:code', (req, res) => {
 
 // ============= АДМИН-ПАНЕЛЬ =============
 router.get('/admin', isAdmin, (req, res) => {
-    const users = economyManager.getAllUsers();
+    const users = req.eco.getAllUsers();
     const totalBalance = users.reduce((sum, u) => sum + (u.balance || 0), 0);
 
     let recentEconomy = [];
@@ -809,13 +822,13 @@ router.get('/admin', isAdmin, (req, res) => {
 });
 
 router.get('/admin/users', isAdmin, async (req, res) => {
-    const rows = economyManager.getAllUsers();
+    const rows = req.eco.getAllUsers();
     const balanceById = new Map(rows.map((u) => [String(u.id), u]));
     const client = global.discordClient;
 
     let members = [];
     try {
-        members = await getCachedMembers(settings.guildId);
+        members = await getCachedMembers((req.guildId || settings.defaultGuildId || settings.guildId));
     } catch (e) {
         console.error('admin/users: не удалось загрузить участников:', e.message);
         members = [];
@@ -898,7 +911,7 @@ router.get('/admin/users', isAdmin, async (req, res) => {
 
 router.get('/admin/all-users', isAdmin, async (req, res) => {
     try {
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         const members = await getCachedMembers(guildId);
         res.render('admin/all-users', { user: req.user, members });
     } catch (error) {
@@ -913,7 +926,7 @@ router.get('/admin/youtube', isAdmin, (req, res) => {
 });
 
 router.get('/admin/settings', isSuperAdmin, (req, res) => {
-    const config = configManager.getConfig();
+    const config = req.cfg.getConfig();
     res.render('admin/settings', { user: req.user, config });
 });
 
@@ -947,7 +960,7 @@ router.post('/api/config', isSuperAdmin, (req, res) => {
         channelIds[key] = match[1];
     }
 
-    configManager.updateConfig({
+    req.cfg.updateConfig({
         prefix,
         welcomeMessage,
         ...channelIds,
@@ -958,7 +971,7 @@ router.post('/api/config', isSuperAdmin, (req, res) => {
 });
 
 router.get('/admin/automod', isSuperAdmin, (req, res) => {
-    const config = automodManager.getConfig();
+    const config = req.automod.getConfig();
     const minutes = {};
     for (const step of config.ladder) minutes[step.strikes] = step.minutes;
 
@@ -988,7 +1001,7 @@ router.post('/api/automod', isSuperAdmin, (req, res) => {
         minutes: int(body[`mute${strikes}`], 1, 40320, [10, 60, 1440, 10080][strikes - 2]),
     }));
 
-    automodManager.saveConfig({
+    req.automod.saveConfig({
         enabled: bool(body.enabled),
         notifyChannel: bool(body.notifyChannel),
         dmUser: bool(body.dmUser),
@@ -1121,7 +1134,7 @@ require('./siteRoutes')({
 // ============= ПОЛУЧЕНИЕ РОЛЕЙ С DISCORD =============
 router.get('/api/guild-roles', isAdmin, async (req, res) => {
     try {
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         const guild = global.discordClient?.guilds.cache.get(guildId);
         
         if (!guild) {
@@ -1147,7 +1160,7 @@ router.get('/api/guild-roles', isAdmin, async (req, res) => {
 
 // ============= API ЭНДПОИНТЫ =============
 // ====== ЭКОНОМИКА / АУДИТ ======
-require('./economyRoutes')({ router, isSuperAdmin, economyManager, pushEconomyAudit, economyAuditStore });
+require('./economyRoutes')({ router, isSuperAdmin, economyManager, pushEconomyAudit, economyAuditStore, settings });
 
 router.post('/api/admin/youtube/add', isSuperAdmin, (req, res) => {
     const { channelId, channelName } = req.body;
@@ -1244,7 +1257,7 @@ router.post('/api/admin/create-role', isSuperAdmin, async (req, res) => {
             return res.json({ success: false, error: 'Укажите название роли' });
         }
 
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         const guild = global.discordClient?.guilds.cache.get(guildId);
         
         if (!guild) {
@@ -1258,7 +1271,7 @@ router.post('/api/admin/create-role', isSuperAdmin, async (req, res) => {
             permissions: []
         });
 
-        shopManager.addRole({
+        req.shop.addRole({
             id: role.id,
             name: role.name,
             price: 500,
@@ -1293,7 +1306,7 @@ router.post('/api/admin/mute', async (req, res) => {
             return res.json({ success: false, error: 'Укажите ID пользователя и длительность' });
         }
 
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         const guild = global.discordClient?.guilds.cache.get(guildId);
         
         if (!guild) {
@@ -1342,7 +1355,7 @@ router.post('/api/admin/ban', async (req, res) => {
             return res.json({ success: false, error: 'Укажите ID пользователя' });
         }
 
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         const guild = global.discordClient?.guilds.cache.get(guildId);
         
         if (!guild) {
@@ -1385,7 +1398,7 @@ router.post('/api/admin/role', async (req, res) => {
             return res.json({ success: false, error: 'Укажите ID пользователя и роль' });
         }
 
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         const guild = global.discordClient?.guilds.cache.get(guildId);
         
         if (!guild) {
@@ -1420,12 +1433,12 @@ router.post('/api/admin/role', async (req, res) => {
 
 router.post('/api/referrals/claim', isAuthenticated, (req, res) => {
     // Бонус начисляется только за приглашённых, которые реально зашли на сервер.
-    const claimed = referralsManager.claimBonuses(req.user.id, 500);
+    const claimed = req.referrals.claimBonuses(req.user.id, 500);
     if (claimed.count === 0) {
         return res.json({ success: false, error: 'Нет бонусов к получению. Приглашённый должен сначала зайти на сервер.' });
     }
 
-    economyManager.addBalance(req.user.id, claimed.amount);
+    req.eco.addBalance(req.user.id, claimed.amount);
 
     res.json({
         success: true,
@@ -1437,7 +1450,7 @@ router.post('/api/referrals/confirm', isAuthenticated, async (req, res) => {
     const { code } = req.body;
     const userId = req.user.id;
 
-    const found = referralsManager.findByCode(code);
+    const found = req.referrals.findByCode(code);
     if (!found) {
         return res.json({ success: false, error: 'Неверный код приглашения' });
     }
@@ -1445,7 +1458,7 @@ router.post('/api/referrals/confirm', isAuthenticated, async (req, res) => {
         return res.json({ success: false, error: 'Нельзя пригласить самого себя!' });
     }
 
-    const added = referralsManager.addInvite(found.userId, {
+    const added = req.referrals.addInvite(found.userId, {
         id: userId,
         username: req.user.username,
         claimed: false,
@@ -1460,9 +1473,9 @@ router.post('/api/referrals/confirm', isAuthenticated, async (req, res) => {
     // Если приглашённый уже на сервере, guildMemberAdd повторно не сработает —
     // отмечаем вход сразу, чтобы бонус можно было забрать.
     try {
-        const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+        const guild = global.discordClient?.guilds.cache.get((req.guildId || settings.defaultGuildId || settings.guildId));
         const alreadyMember = guild && (guild.members.cache.has(userId) || await guild.members.fetch(userId).catch(() => null));
-        if (alreadyMember) referralsManager.confirmJoin(userId, 500);
+        if (alreadyMember) req.referrals.confirmJoin(userId, 500);
     } catch (error) {
         console.error('Не удалось отметить реферала как зашедшего:', error.message);
     }
@@ -1472,7 +1485,7 @@ router.post('/api/referrals/confirm', isAuthenticated, async (req, res) => {
 
 router.post('/api/warnings/clear', isAdmin, (req, res) => {
     const userId = String(req.body.userId || '').trim();
-    const guildId = String(req.body.guildId || settings.guildId);
+    const guildId = String(req.body.guildId || (req.guildId || settings.defaultGuildId || settings.guildId));
     if (!userId) return res.status(400).json({ success: false, error: 'Укажите userId' });
 
     warningsManager.clearWarnings(guildId, userId);
@@ -1482,7 +1495,7 @@ router.post('/api/warnings/clear', isAdmin, (req, res) => {
 router.post('/api/admin/set-role', isAdmin, async (req, res) => {
     try {
         const { userId, roleId } = req.body;
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         
         const guild = global.discordClient?.guilds.cache.get(guildId);
         if (!guild) {
@@ -1534,7 +1547,7 @@ router.get('/api/users/search', isAdmin, async (req, res) => {
     const query = req.query.q?.toLowerCase() || '';
     
     try {
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         const guild = global.discordClient?.guilds.cache.get(guildId);
         if (!guild) return res.json({ users: [] });
         
@@ -1572,7 +1585,7 @@ router.get('/moderation', async (req, res) => {
     }
 
     try {
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         const guild = global.discordClient?.guilds.cache.get(guildId);
         if (!guild) {
             return res.status(404).send('Сервер не найден');
@@ -1599,8 +1612,8 @@ router.get('/moderation', async (req, res) => {
 });
 // ====== СТРАНИЦА МАГАЗИНА ПЛАТНЫХ РОЛЕЙ (ДЛЯ ВСЕХ ПОЛЬЗОВАТЕЛЕЙ) ======
 router.get('/shop/paid-roles', isAuthenticated, (req, res) => {
-    const userPurchase = paidRoles.getPurchase(req.user.id);
-    let userPlan = userPurchase ? paidRoles.getPlan(userPurchase.planId) : null;
+    const userPurchase = req.paidRoles.getPurchase(req.user.id);
+    let userPlan = userPurchase ? req.paidRoles.getPlan(userPurchase.planId) : null;
 
     // Истёкшую роль не показываем как активную.
     if (userPlan && new Date(userPurchase.expiresAt).getTime() <= Date.now()) {
@@ -1609,7 +1622,7 @@ router.get('/shop/paid-roles', isAuthenticated, (req, res) => {
 
     res.render('shop/paid-roles', {
         user: req.user,
-        plans: paidRoles.getPlans(),
+        plans: req.paidRoles.getPlans(),
         userPurchase: userPlan ? userPurchase : null,
         userPlan,
     });
@@ -1619,7 +1632,7 @@ router.post('/api/shop/buy-role-plan', isSuperAdmin, async (req, res) => {
     try {
         const planId = String(req.body.planId || '').trim();
         const userId = String(req.body.userId || '').trim();
-        const guildId = settings.guildId;
+        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
 
         if (!userId) {
             return res.json({ success: false, error: 'Укажите ID пользователя' });
@@ -1628,7 +1641,7 @@ router.post('/api/shop/buy-role-plan', isSuperAdmin, async (req, res) => {
             return res.json({ success: false, error: 'Укажите ID плана' });
         }
 
-        const plan = paidRoles.getPlan(planId);
+        const plan = req.paidRoles.getPlan(planId);
         if (!plan) {
             return res.json({ success: false, error: 'План не найден' });
         }
@@ -1644,9 +1657,9 @@ router.post('/api/shop/buy-role-plan', isSuperAdmin, async (req, res) => {
         }
 
         // Проверяем, есть ли уже активная роль
-        const existing = paidRoles.getActivePurchase(userId);
+        const existing = req.paidRoles.getActivePurchase(userId);
         if (existing) {
-            const existingPlan = paidRoles.getPlan(existing.planId);
+            const existingPlan = req.paidRoles.getPlan(existing.planId);
             return res.json({
                 success: false,
                 error: `У пользователя уже есть активная роль "${existingPlan ? existingPlan.name : existing.planId}" до ${new Date(existing.expiresAt).toLocaleDateString('ru-RU')}`,
@@ -1673,7 +1686,7 @@ router.post('/api/shop/buy-role-plan', isSuperAdmin, async (req, res) => {
         const expiresAt = new Date();
         expiresAt.setDate(expiresAt.getDate() + (Number(plan.duration) || 30));
 
-        paidRoles.setPurchase(userId, {
+        req.paidRoles.setPurchase(userId, {
             planId: plan.id,
             roleId: role.id,
             expiresAt: expiresAt.toISOString(),
@@ -1694,7 +1707,7 @@ router.post('/api/shop/buy-role-plan', isSuperAdmin, async (req, res) => {
 router.get('/admin/give-role', isSuperAdmin, (req, res) => {
     res.render('admin/give-role', {
         user: req.user,
-        plans: paidRoles.getPlans(),
+        plans: req.paidRoles.getPlans(),
     });
 });
 // ====== ПОЛУЧИТЬ КОНТАКТЫ АДМИНОВ ======
@@ -1705,10 +1718,10 @@ router.get('/api/admins', isAuthenticated, (req, res) => {
 });
 // ====== СПИСОК ПОКУПОК РОЛЕЙ (ДЛЯ АДМИНОВ) ======
 router.get('/admin/role-purchases', isSuperAdmin, (req, res) => {
-    const plans = paidRoles.getPlans();
+    const plans = req.paidRoles.getPlans();
     const purchases = [];
 
-    for (const [userId, purchase] of Object.entries(paidRoles.getData().purchases)) {
+    for (const [userId, purchase] of Object.entries(req.paidRoles.getData().purchases)) {
         const plan = plans.find((p) => p.id === purchase.planId);
         if (!plan) continue;
 
@@ -1746,14 +1759,14 @@ router.get('/admin/role-purchases', isSuperAdmin, (req, res) => {
 router.post('/api/admin/remove-role-purchase', isSuperAdmin, async (req, res) => {
     try {
         const userId = String(req.body.userId || '').trim();
-        const purchase = paidRoles.getPurchase(userId);
+        const purchase = req.paidRoles.getPurchase(userId);
 
         if (!purchase) {
             return res.status(404).send('Покупка не найдена');
         }
 
         // Снимаем роль с пользователя, но саму роль НЕ удаляем.
-        const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+        const guild = global.discordClient?.guilds.cache.get((req.guildId || settings.defaultGuildId || settings.guildId));
         if (guild) {
             const member = await guild.members.fetch(userId).catch(() => null);
             if (member) {
@@ -1762,7 +1775,7 @@ router.post('/api/admin/remove-role-purchase', isSuperAdmin, async (req, res) =>
             }
         }
 
-        paidRoles.removePurchase(userId);
+        req.paidRoles.removePurchase(userId);
         res.redirect('/admin/role-purchases');
     } catch (error) {
         console.error('Ошибка удаления покупки:', error);
@@ -1825,7 +1838,7 @@ router.post('/api/verify-agree', isAuthenticated, async (req, res) => {
             second: '2-digit',
         });
 
-        const guild = global.discordClient?.guilds.cache.get(settings.guildId);
+        const guild = global.discordClient?.guilds.cache.get((req.guildId || settings.defaultGuildId || settings.guildId));
 
         await logVerification(guild, {
             title: '✅ Участник принял правила (сайт)',

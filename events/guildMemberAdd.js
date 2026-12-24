@@ -8,7 +8,8 @@ module.exports = {
     async execute(member) {
         if (member.user.bot) return;
 
-        const config = configManager.getConfig();
+        const gid = member.guild?.id;
+        const config = (configManager.forGuild ? configManager.forGuild(gid) : configManager).getConfig();
 
         // ===== ПРИВЕТСТВЕННОЕ СООБЩЕНИЕ =====
         if (config.welcomeMessage) {
@@ -21,7 +22,7 @@ module.exports = {
 
         // ===== РЕФЕРАЛЬНАЯ СИСТЕМА =====
         try {
-            const result = referralsManager.confirmJoin(member.id, 500);
+            const result = (referralsManager.forGuild ? referralsManager.forGuild(gid) : referralsManager).confirmJoin(member.id, 500);
             if (result) {
                 console.log(`✅ Реферал: ${member.user.tag} пришёл по приглашению от ${result.referrerId}`);
 

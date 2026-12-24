@@ -251,7 +251,7 @@ function buildNotice(message, violation, strikes, text) {
  */
 async function handle(message) {
     try {
-        const config = automodManager.getConfig();
+        const config = (automodManager.forGuild ? automodManager.forGuild(message.guild?.id) : automodManager).getConfig();
         if (!config.enabled) return false;
         if (!message.guild) return false;
         if (isExempt(message, config)) return false;

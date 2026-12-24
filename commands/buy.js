@@ -1,7 +1,10 @@
 const { EmbedBuilder } = require('discord.js');
 const economyManager = require('../config/economyManager');
+function eco(message){ return message && message.guild ? economyManager.forGuild(message.guild.id) : economyManager; }
 const shopManager = require('../config/shopManager');
-const cosmeticRoles = require('../config/cosmeticRolesManager');
+function shopFor(message){ return (message && message.guild && shopManager.forGuild) ? shopManager.forGuild(message.guild.id) : shopManager; }
+const cosmeticRolesManager = require('../config/cosmeticRolesManager');
+function cosmetics(message){ const m = (message && message.guild && cosmeticRolesManager.forGuild) ? cosmeticRolesManager.forGuild(message.guild.id) : cosmeticRolesManager; return m; }
 const settings = require('../config/settings');
 
 function fmt(n) { return Number(n || 0).toLocaleString('ru-RU'); }
@@ -21,10 +24,10 @@ async function ensureManagedRole(guild, { roleId, name, color, reason }) {
 
 async function buyCosmeticPlan(message, plan) {
     const userId = message.author.id;
-    const active = cosmeticRoles.getActivePurchase(userId, plan.id);
+    const active = cosmetics(message).getActivePurchase(userId, plan.id);
     const price = plan.price;
-    if (!economyManager.trySpend(userId, price)) {
-        return message.reply(`❌ Недостаточно монет. Нужно **${fmt(price)}**, у тебя **${fmt(economyManager.getUserBalance(userId))}**.`);
+    if (!eco(message).trySpend(userId, price)) {
+        return message.reply(`❌ Недостаточно монет. Нужно **${fmt(price)}**, у тебя **${fmt(eco(message).getUserBalance(userId))}**.`);
     }
 
     let role;
@@ -38,13 +41,13 @@ async function buyCosmeticPlan(message, plan) {
         const member = message.member || await message.guild.members.fetch(userId);
         await member.roles.add(role, 'Магазин: покупка/продление косметической роли');
     } catch (error) {
-        economyManager.addBalance(userId, price);
+        eco(message).addBalance(userId, price);
         throw error;
     }
 
     const base = active ? new Date(active.expiresAt).getTime() : Date.now();
-    const expiresAt = new Date(Math.max(base, Date.now()) + cosmeticRoles.MONTH_MS).toISOString();
-    cosmeticRoles.setPurchase(userId, {
+    const expiresAt = new Date(Math.max(base, Date.now()) + cosmetics(message).MONTH_MS).toISOString();
+    cosmetics(message).setPurchase(userId, {
         planId: plan.id,
         roleId: role.id,
         roleName: role.name,
@@ -61,7 +64,7 @@ async function buyCosmeticPlan(message, plan) {
         .addFields(
             { name: 'Цена', value: `${fmt(price)} монет`, inline: true },
             { name: 'Действует до', value: new Date(expiresAt).toLocaleDateString('ru-RU'), inline: true },
-            { name: 'Баланс', value: `${fmt(economyManager.getUserBalance(userId))} монет`, inline: true },
+            { name: 'Баланс', value: `${fmt(eco(message).getUserBalance(userId))} монет`, inline: true },
         );
     return message.reply({ embeds: [embed] });
 }
@@ -69,19 +72,19 @@ async function buyCosmeticPlan(message, plan) {
 async function buyPersonal(message, args) {
     const userId = message.author.id;
     const colorArg = args.find((a) => /^#?[0-9a-fA-F]{6}$/.test(a));
-    const color = cosmeticRoles.parseHexColor(colorArg || '#9bd1ff');
+    const color = cosmetics(message).parseHexColor(colorArg || '#9bd1ff');
     if (color === null) {
         return message.reply('❌ Укажи цвет в формате HEX. Пример: `!buy personal #9bd1ff Котик`');
     }
-    const name = cosmeticRoles.sanitizeRoleName(args.filter((a) => a !== colorArg && a.toLowerCase() !== 'personal' && a !== 'личная').join(' '));
+    const name = cosmetics(message).sanitizeRoleName(args.filter((a) => a !== colorArg && a.toLowerCase() !== 'personal' && a !== 'личная').join(' '));
     if (!name || name.length < 2) {
         return message.reply('❌ Укажи название роли. Пример: `!buy personal #9bd1ff Котик`');
     }
 
-    const active = cosmeticRoles.getActivePersonal(userId);
-    const price = cosmeticRoles.PERSONAL_PRICE;
-    if (!economyManager.trySpend(userId, price)) {
-        return message.reply(`❌ Недостаточно монет. Нужно **${fmt(price)}**, у тебя **${fmt(economyManager.getUserBalance(userId))}**.`);
+    const active = cosmetics(message).getActivePersonal(userId);
+    const price = cosmetics(message).PERSONAL_PRICE;
+    if (!eco(message).trySpend(userId, price)) {
+        return message.reply(`❌ Недостаточно монет. Нужно **${fmt(price)}**, у тебя **${fmt(eco(message).getUserBalance(userId))}**.`);
     }
 
     const roleName = '✦ ' + name;
@@ -96,13 +99,13 @@ async function buyPersonal(message, args) {
         const member = message.member || await message.guild.members.fetch(userId);
         await member.roles.add(role, 'Магазин: личная роль');
     } catch (error) {
-        economyManager.addBalance(userId, price);
+        eco(message).addBalance(userId, price);
         throw error;
     }
 
     const base = active ? new Date(active.expiresAt).getTime() : Date.now();
-    const expiresAt = new Date(Math.max(base, Date.now()) + cosmeticRoles.PERSONAL_DURATION_MS).toISOString();
-    cosmeticRoles.setPersonal(userId, {
+    const expiresAt = new Date(Math.max(base, Date.now()) + cosmetics(message).PERSONAL_DURATION_MS).toISOString();
+    cosmetics(message).setPersonal(userId, {
         roleId: role.id,
         name: roleName,
         color,
@@ -117,9 +120,9 @@ async function buyPersonal(message, args) {
         .setTitle(active ? '🔁 Личная роль продлена' : '✨ Личная роль создана')
         .setDescription(`Роль **${roleName}** ${active ? 'продлена/обновлена' : 'создана и выдана'} на 30 дней.`)
         .addFields(
-            { name: 'Цвет', value: cosmeticRoles.colorHex(color), inline: true },
+            { name: 'Цвет', value: cosmetics(message).colorHex(color), inline: true },
             { name: 'Действует до', value: new Date(expiresAt).toLocaleDateString('ru-RU'), inline: true },
-            { name: 'Баланс', value: `${fmt(economyManager.getUserBalance(userId))} монет`, inline: true },
+            { name: 'Баланс', value: `${fmt(eco(message).getUserBalance(userId))} монет`, inline: true },
         );
     return message.reply({ embeds: [embed] });
 }
@@ -139,7 +142,7 @@ module.exports = {
             return buyPersonal(message, args);
         }
 
-        const plan = cosmeticRoles.getPlan(first);
+        const plan = cosmetics(message).getPlan(first);
         if (plan) {
             return buyCosmeticPlan(message, plan);
         }
@@ -149,24 +152,24 @@ module.exports = {
             return message.reply('❌ Укажи ID предмета, ID плана (`night`, `vip`...) или `personal`. Смотри `!shop`.');
         }
 
-        const item = shopManager.getItem(itemId);
+        const item = shopFor(message).getItem(itemId);
         if (!item) {
             return message.reply('❌ Такой товар не найден. Смотри `!shop`.');
         }
 
-        if (!economyManager.trySpend(message.author.id, item.price)) {
+        if (!eco(message).trySpend(message.author.id, item.price)) {
             return message.reply(`❌ Недостаточно монет! Нужно **${fmt(item.price)}**.`);
         }
 
         try {
-            economyManager.addToInventory(message.author.id, {
+            eco(message).addToInventory(message.author.id, {
                 id: item.id,
                 name: item.name,
                 price: item.price,
                 purchasedAt: new Date().toISOString(),
             });
         } catch (error) {
-            economyManager.addBalance(message.author.id, item.price);
+            eco(message).addBalance(message.author.id, item.price);
             throw error;
         }
 
@@ -174,7 +177,7 @@ module.exports = {
             .setColor(0xd8ffe9)
             .setTitle('🛒 Покупка выполнена')
             .setDescription(`Ты купил **${item.name}** за **${fmt(item.price)}** монет!`)
-            .addFields({ name: 'Баланс', value: `${fmt(economyManager.getUserBalance(message.author.id))} монет` });
+            .addFields({ name: 'Баланс', value: `${fmt(eco(message).getUserBalance(message.author.id))} монет` });
 
         await message.reply({ embeds: [embed] });
     },

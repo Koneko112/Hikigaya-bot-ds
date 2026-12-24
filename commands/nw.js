@@ -1,6 +1,8 @@
 ﻿const { EmbedBuilder } = require('discord.js');
 const economyManager = require('../config/economyManager');
-const winter = require('../config/winterManager');
+function eco(message){ return (message && message.guild && economyManager.forGuild) ? economyManager.forGuild(message.guild.id) : economyManager; }
+const winterManager = require('../config/winterManager');
+function winterFor(message){ return (message && message.guild && winterManager.forGuild) ? winterManager.forGuild(message.guild.id) : winterManager; }
 
 async function ensureRole(guild, name) {
     const existing = guild.roles.cache.find((role) => role.name === name);
@@ -19,13 +21,13 @@ module.exports = {
     cooldown: 5,
     async execute(message) {
         const userId = message.author.id;
-        const progress = winter.getProgress(userId);
-        const done = winter.questDone(progress);
+        const progress = winterFor(message).getProgress(userId);
+        const done = winterFor(message).questDone(progress);
 
         const questLines = [
-            `${progress.messages >= winter.QUEST.messages ? '✅' : '⬜'} Сообщения: **${Math.min(progress.messages, winter.QUEST.messages)}/${winter.QUEST.messages}**`,
-            `${progress.works >= winter.QUEST.works ? '✅' : '⬜'} Команда !work: **${Math.min(progress.works, winter.QUEST.works)}/${winter.QUEST.works}**`,
-            `${progress.daily >= winter.QUEST.daily ? '✅' : '⬜'} Команда !daily: **${Math.min(progress.daily, winter.QUEST.daily)}/${winter.QUEST.daily}**`,
+            `${progress.messages >= winterFor(message).QUEST.messages ? '✅' : '⬜'} Сообщения: **${Math.min(progress.messages, winterFor(message).QUEST.messages)}/${winterFor(message).QUEST.messages}**`,
+            `${progress.works >= winterFor(message).QUEST.works ? '✅' : '⬜'} Команда !work: **${Math.min(progress.works, winterFor(message).QUEST.works)}/${winterFor(message).QUEST.works}**`,
+            `${progress.daily >= winterFor(message).QUEST.daily ? '✅' : '⬜'} Команда !daily: **${Math.min(progress.daily, winterFor(message).QUEST.daily)}/${winterFor(message).QUEST.daily}**`,
         ];
 
         if (!done) {
@@ -45,10 +47,10 @@ module.exports = {
             return message.reply({ embeds: [embed] });
         }
 
-        let role = message.guild.roles.cache.find((item) => item.name === winter.ROLE_NAME);
+        let role = message.guild.roles.cache.find((item) => item.name === winterFor(message).ROLE_NAME);
         if (!role) {
             try {
-                role = await ensureRole(message.guild, winter.ROLE_NAME);
+                role = await ensureRole(message.guild, winterFor(message).ROLE_NAME);
             } catch (error) {
                 return message.reply('❌ Не смог найти/создать роль «Любитель Ёлки». Проверь права бота.');
             }
@@ -61,29 +63,29 @@ module.exports = {
         if (!member.roles.cache.has(role.id)) {
             try {
                 await member.roles.add(role, 'Winter 2026: квест выполнен');
-                winter.markClaimed(userId);
+                winterFor(message).markClaimed(userId);
                 justClaimed = true;
             } catch (error) {
                 return message.reply('❌ Не смог выдать роль. У бота должно быть право «Управление ролями» и роль бота должна быть выше сезонной.');
             }
         }
 
-        const claim = winter.canClaimNw(userId);
+        const claim = winterFor(message).canClaimNw(userId);
         if (!claim.ok) {
             const embed = new EmbedBuilder()
                 .setColor(0xc9c9d4)
                 .setTitle('🎄 Любитель Ёлки')
                 .setDescription(
                     (justClaimed ? 'Роль выдана! Добро пожаловать в зимний клуб.\n\n' : '')
-                    + `Еженедельный бонус уже забран. Следующий раз через **${winter.formatDuration(claim.msLeft)}**.`,
+                    + `Еженедельный бонус уже забран. Следующий раз через **${winterFor(message).formatDuration(claim.msLeft)}**.`,
                 )
                 .addFields({ name: 'Задания', value: questLines.join('\n'), inline: false })
                 .setFooter({ text: 'HIKIGAYA // WINTER 2026' });
             return message.reply({ embeds: [embed] });
         }
 
-        const balance = economyManager.addBalance(userId, winter.NW_AMOUNT);
-        winter.markNwClaim(userId, winter.NW_AMOUNT);
+        const balance = eco(message).addBalance(userId, winterFor(message).NW_AMOUNT);
+        winterFor(message).markNwClaim(userId, winterFor(message).NW_AMOUNT);
 
         const embed = new EmbedBuilder()
             .setColor(0xd8ffe9)
@@ -92,7 +94,7 @@ module.exports = {
                 (justClaimed
                     ? 'Ты выполнил зимние задания и получил роль **«Любитель Ёлки»**!\n\n'
                     : '')
-                + `+**${winter.NW_AMOUNT.toLocaleString('ru-RU')}** монет на баланс.\n`
+                + `+**${winterFor(message).NW_AMOUNT.toLocaleString('ru-RU')}** монет на баланс.\n`
                 + `Текущий баланс: **${Number(balance).toLocaleString('ru-RU')}** монет.`,
             )
             .addFields(

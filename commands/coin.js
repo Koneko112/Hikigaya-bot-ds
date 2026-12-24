@@ -1,5 +1,6 @@
 const { EmbedBuilder } = require('discord.js');
 const economyManager = require('../config/economyManager');
+function eco(message){ return message && message.guild ? economyManager.forGuild(message.guild.id) : economyManager; }
 const settings = require('../config/settings');
 
 const MIN_BET = 10;
@@ -21,14 +22,14 @@ module.exports = {
         const choiceRaw = String(args[1] || 'орел').toLowerCase();
         const choice = ['решка', 'reshka', 'tails', 't'].includes(choiceRaw) ? 'решка' : 'орел';
 
-        if (!economyManager.trySpend(message.author.id, bet)) {
+        if (!eco(message).trySpend(message.author.id, bet)) {
             return message.reply('❌ Недостаточно монет для ставки!');
         }
 
         const result = Math.random() < 0.5 ? 'орел' : 'решка';
         const win = result === choice;
         const payout = win ? bet * 2 : 0;
-        if (payout > 0) economyManager.addBalance(message.author.id, payout);
+        if (payout > 0) eco(message).addBalance(message.author.id, payout);
 
         const embed = new EmbedBuilder()
             .setColor(win ? 0xd8ffe9 : 0xff6b6b)
@@ -37,7 +38,7 @@ module.exports = {
             .addFields(
                 { name: 'Ставка', value: String(bet), inline: true },
                 { name: win ? 'Выигрыш' : 'Потеря', value: win ? `+${bet}` : `-${bet}`, inline: true },
-                { name: 'Баланс', value: String(economyManager.getUserBalance(message.author.id)), inline: true },
+                { name: 'Баланс', value: String(eco(message).getUserBalance(message.author.id)), inline: true },
             );
 
         await message.reply({ embeds: [embed] });

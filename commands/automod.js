@@ -40,10 +40,10 @@ module.exports = {
         }
 
         const action = (args[0] || 'status').toLowerCase();
-        const config = automodManager.getConfig();
+        const config = (automodManager.forGuild ? automodManager.forGuild(message.guild.id) : automodManager).getConfig();
 
         if (['on', 'вкл', 'включить'].includes(action)) {
-            automodManager.saveConfig({ ...config, enabled: true });
+            (automodManager.forGuild ? automodManager.forGuild(message.guild.id) : automodManager).saveConfig({ ...config, enabled: true });
             return message.reply({
                 embeds: [
                     brand(new EmbedBuilder()
@@ -55,7 +55,7 @@ module.exports = {
         }
 
         if (['off', 'выкл', 'выключить'].includes(action)) {
-            automodManager.saveConfig({ ...config, enabled: false });
+            (automodManager.forGuild ? automodManager.forGuild(message.guild.id) : automodManager).saveConfig({ ...config, enabled: false });
             return message.reply({
                 embeds: [
                     brand(new EmbedBuilder()

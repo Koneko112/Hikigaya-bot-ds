@@ -3,7 +3,8 @@
  *
  * Вынесено из dashboard/routes.js. Зависимости передаются явно.
  */
-module.exports = function registerEconomyRoutes({ router, isSuperAdmin, economyManager, pushEconomyAudit, economyAuditStore }) {
+module.exports = function registerEconomyRoutes({ router, isSuperAdmin, economyManager, pushEconomyAudit, economyAuditStore, settings }) {
+    function eco(req){ return economyManager.forGuild(req.guildId || settings.defaultGuildId || settings.guildId); }
     router.post('/api/admin/economy/add', isSuperAdmin, (req, res) => {
         const amount = Number.parseInt(req.body.amount, 10);
         const userId = String(req.body.userId || '').trim();
@@ -14,10 +15,10 @@ module.exports = function registerEconomyRoutes({ router, isSuperAdmin, economyM
         if (amount > 1000000000) {
             return res.status(400).json({ success: false, error: 'Слишком большая сумма' });
         }
-        const before = economyManager.getUserBalance(userId);
-        const balance = economyManager.addBalance(userId, amount);
+        const before = eco(req).getUserBalance(userId);
+        const balance = eco(req).addBalance(userId, amount);
         const entry = { action: 'add', by: req.user?.id, byName: req.user?.username, to: userId, amount, before, after: balance, reason: reason || null };
-        console.log('[economy] add', entry);
+        console.log('[economy] add', { guildId: req.guildId, ...entry });
         pushEconomyAudit(entry);
         res.json({ success: true, balance, before, userId, amount });
     });
@@ -32,10 +33,10 @@ module.exports = function registerEconomyRoutes({ router, isSuperAdmin, economyM
         if (amount > 1000000000) {
             return res.status(400).json({ success: false, error: 'Слишком большая сумма' });
         }
-        const before = economyManager.getUserBalance(userId);
-        const balance = economyManager.addBalance(userId, -amount);
+        const before = eco(req).getUserBalance(userId);
+        const balance = eco(req).addBalance(userId, -amount);
         const entry = { action: 'remove', by: req.user?.id, byName: req.user?.username, to: userId, amount, before, after: balance, reason: reason || null };
-        console.log('[economy] remove', entry);
+        console.log('[economy] remove', { guildId: req.guildId, ...entry });
         pushEconomyAudit(entry);
         res.json({ success: true, balance, before, userId, amount });
     });

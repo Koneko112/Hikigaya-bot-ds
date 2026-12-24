@@ -217,14 +217,79 @@ function isPanelAdmin(userId) {
     }
 }
 
+function getAvailableGuilds(req) {
+    const client = global.discordClient;
+    const cached = client && client.guilds ? Array.from(client.guilds.cache.values()) : [];
+    let guilds = cached.map((g) => ({ id: String(g.id), name: g.name, icon: typeof g.iconURL === 'function' ? g.iconURL({ size: 64, extension: 'png' }) : '' }));
+
+    if (!guilds.length) {
+        guilds = [{ id: String(settings.defaultGuildId), name: 'Основной сервер', icon: '' }];
+    }
+
+    guilds = guilds.filter((g) => settings.isAllowedGuild(g.id));
+
+    // Оставляем только серверы, в которых пользователь состоит (по данным Discord OAuth).
+    const profileGuilds = Array.isArray(req.user?.guilds) ? new Set(req.user.guilds.map((g) => String(g.id))) : null;
+    if (profileGuilds && !settings.isAdmin(req.user?.id)) {
+        guilds = guilds.filter((g) => profileGuilds.has(g.id));
+    }
+
+    const seen = new Set();
+    guilds = guilds.filter((g) => (seen.has(g.id) ? false : (seen.add(g.id), true)));
+    return guilds.length ? guilds : [{ id: String(settings.defaultGuildId), name: 'Основной сервер', icon: '' }];
+}
+
+function resolveRequestGuild(req) {
+    const guilds = getAvailableGuilds(req);
+    const ids = new Set(guilds.map((g) => g.id));
+    const wanted = String(req.session?.guildId || req.query?.guildId || '');
+    const picked = (wanted && ids.has(wanted))
+        ? wanted
+        : (ids.has(String(settings.defaultGuildId)) ? String(settings.defaultGuildId) : guilds[0].id);
+    if (req.session) req.session.guildId = picked;
+    req.guildId = picked;
+    return { guilds, activeGuildId: picked };
+}
+
 app.use((req, res, next) => {
+    const { guilds, activeGuildId } = resolveRequestGuild(req);
+    const activeGuild = guilds.find((g) => g.id === activeGuildId) || { id: activeGuildId, name: 'Основной сервер', icon: '' };
+
+    req.availableGuilds = guilds;
+    req.activeGuild = activeGuild;
+
     res.locals.navUser = req.user || null;
     res.locals.currentPath = req.path || '';
     res.locals.canAdmin = isPanelAdmin(req.user && req.user.id);
     res.locals.navIconUrl = req.user
         ? siteSettings.getProfileImageUrl(req.user.id, 'icon')
         : '';
+    res.locals.availableGuilds = guilds;
+    res.locals.activeGuild = activeGuild;
+    res.locals.activeGuildId = activeGuildId;
     next();
+});
+
+// Переключение активного сервера в сессии (одновременно обновляем кэш res.locals)
+app.post('/api/guild/select', (req, res) => {
+    if (!req.isAuthenticated || !req.isAuthenticated()) {
+        return res.status(401).json({ ok: false, error: 'Не авторизован' });
+    }
+    const guildId = String(req.body?.guildId || '');
+    const { guilds } = resolveRequestGuild(req);
+    const allowed = guilds.some((g) => g.id === guildId);
+    if (!allowed) {
+        return res.status(403).json({ ok: false, error: 'Сервер недоступен' });
+    }
+    req.session.guildId = guildId;
+    const back = String(req.get('referer') || '/dashboard');
+    const safeBack = back.startsWith('/') ? back : '/dashboard';
+    req.session.save(() => {
+        if ((req.headers.accept || '').includes('application/json') || req.xhr) {
+            return res.json({ ok: true, guildId });
+        }
+        return res.redirect(safeBack);
+    });
 });
 
 // ====== ОФОРМЛЕНИЕ САЙТА (фон + админ-кнопка) ======
@@ -294,62 +359,72 @@ const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`📱 Локальная сеть → http://${getLocalIP()}:${PORT}`);
 });
 
+function managedGuildIds() {
+    const ids = new Set(settings.guildIds || []);
+    for (const g of client.guilds.cache.values()) ids.add(String(g.id));
+    return [...ids];
+}
+
 // ===== АВТОМАТИЧЕСКОЕ СНЯТИЕ ПЛАТНЫХ РОЛЕЙ =====
 setInterval(async () => {
-    const expired = paidRoles.getExpiredPurchases();
-    if (expired.length === 0) return;
+    for (const gid of managedGuildIds()) {
+        const guild = client.guilds.cache.get(gid);
+        if (!guild) continue;
+        const api = paidRoles.forGuild ? paidRoles.forGuild(gid) : paidRoles;
+        const expired = api.getExpiredPurchases();
+        if (expired.length === 0) continue;
 
-    const guild = client.guilds.cache.get(settings.guildId);
-    if (!guild) return;
+        for (const { userId, purchase } of expired) {
+            try {
+                const member = await guild.members.fetch(userId).catch(() => null);
+                const role = guild.roles.cache.get(purchase.roleId)
+                    || await guild.roles.fetch(purchase.roleId).catch(() => null);
 
-    for (const { userId, purchase } of expired) {
-        try {
-            const member = await guild.members.fetch(userId).catch(() => null);
-            const role = guild.roles.cache.get(purchase.roleId)
-                || await guild.roles.fetch(purchase.roleId).catch(() => null);
-
-            // Снимаем роль только у конкретного участника.
-            // Саму роль не удаляем — она может быть нужна другим.
-            if (member && role) {
-                await member.roles.remove(role, 'Срок платной роли истёк').catch(() => {});
+                // Снимаем роль только у конкретного участника.
+                // Саму роль не удаляем — она может быть нужна другим.
+                if (member && role) {
+                    await member.roles.remove(role, 'Срок платной роли истёк').catch(() => {});
+                }
+                api.removePurchase(userId);
+                console.log(`🔴 Истекла платная роль у ${userId} (${role ? role.name : purchase.roleId}, guild=${gid})`);
+            } catch (error) {
+                console.error(`Ошибка снятия платной роли у ${userId}:`, error.message);
             }
-            paidRoles.removePurchase(userId);
-            console.log(`🔴 Истекла платная роль у ${userId} (${role ? role.name : purchase.roleId})`);
-        } catch (error) {
-            console.error(`Ошибка снятия платной роли у ${userId}:`, error.message);
         }
     }
 }, 60_000).unref();
 
 // ===== АВТОСНЯТИЕ КОСМЕТИЧЕСКИХ/ЛИЧНЫХ РОЛЕЙ =====
 setInterval(async () => {
-    const expired = cosmeticRoles.getExpired();
-    if (expired.length === 0) return;
+    for (const gid of managedGuildIds()) {
+        const guild = client.guilds.cache.get(gid);
+        if (!guild) continue;
+        const api = cosmeticRoles.forGuild ? cosmeticRoles.forGuild(gid) : cosmeticRoles;
+        const expired = api.getExpired();
+        if (expired.length === 0) continue;
 
-    const guild = client.guilds.cache.get(settings.guildId);
-    if (!guild) return;
+        for (const item of expired) {
+            try {
+                const member = await guild.members.fetch(item.userId).catch(() => null);
+                const role = item.purchase?.roleId
+                    ? (guild.roles.cache.get(item.purchase.roleId) || await guild.roles.fetch(item.purchase.roleId).catch(() => null))
+                    : null;
 
-    for (const item of expired) {
-        try {
-            const member = await guild.members.fetch(item.userId).catch(() => null);
-            const role = item.purchase?.roleId
-                ? (guild.roles.cache.get(item.purchase.roleId) || await guild.roles.fetch(item.purchase.roleId).catch(() => null))
-                : null;
+                if (member && role) {
+                    await member.roles.remove(role, 'Срок косметической роли истёк').catch(() => {});
+                }
 
-            if (member && role) {
-                await member.roles.remove(role, 'Срок косметической роли истёк').catch(() => {});
+                // Личную роль удаляем с сервера, если она больше никому не нужна.
+                if (item.kind === 'personal' && role) {
+                    await role.delete('Срок личной роли истёк').catch(() => {});
+                }
+
+                if (item.kind === 'personal') api.removePersonal(item.userId);
+                else api.removePurchase(item.userId, item.purchase.planId);
+                console.log(`🔴 Истекла косметическая роль у ${item.userId} (${role ? role.name : item.purchase?.roleId || 'personal'}, guild=${gid})`);
+            } catch (error) {
+                console.error(`Ошибка снятия косметической роли у ${item.userId}:`, error.message);
             }
-
-            // Личную роль удаляем с сервера, если она больше никому не нужна.
-            if (item.kind === 'personal' && role) {
-                await role.delete('Срок личной роли истёк').catch(() => {});
-            }
-
-            if (item.kind === 'personal') cosmeticRoles.removePersonal(item.userId);
-            else cosmeticRoles.removePurchase(item.userId, item.purchase.planId);
-            console.log(`🔴 Истекла косметическая роль у ${item.userId} (${role ? role.name : item.purchase?.roleId || 'personal'})`);
-        } catch (error) {
-            console.error(`Ошибка снятия косметической роли у ${item.userId}:`, error.message);
         }
     }
 }, 60_000).unref();

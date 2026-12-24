@@ -91,7 +91,7 @@ function findChannel(guild, type = 'moderation') {
     if (!guild) return null;
 
     const rule = TYPES[type] || TYPES.moderation;
-    const config = configManager.getConfig();
+    const config = (configManager.forGuild ? configManager.forGuild(guild?.id) : configManager).getConfig();
 
     const fromConfig = pickChannel(guild, config[rule.configKey]);
     if (fromConfig) return fromConfig;

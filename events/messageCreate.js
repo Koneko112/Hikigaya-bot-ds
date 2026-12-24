@@ -5,8 +5,8 @@ const automod = require('../utils/automod');
 
 const cooldowns = new Map();
 
-function getPrefix() {
-    const config = configManager.getConfig();
+function getPrefix(guildId) {
+    const config = (configManager.forGuild ? configManager.forGuild(guildId) : configManager).getConfig();
     return config.prefix || settings.prefix || '!';
 }
 
@@ -43,8 +43,9 @@ module.exports = {
 
         // Зимний квест: считаем сообщения (только не-команды).
         try {
-            const winter = require('../config/winterManager');
-            if (!message.content.startsWith(getPrefix())) winter.bump(message.author.id, 'messages', 1);
+            const winterManager = require('../config/winterManager');
+            const winter = winterManager.forGuild ? winterManager.forGuild(message.guild.id) : winterManager;
+            if (!message.content.startsWith(getPrefix(message.guild.id))) winter.bump(message.author.id, 'messages', 1);
         } catch (error) {
             console.error('[winter] message bump:', error.message);
         }
@@ -77,7 +78,7 @@ module.exports = {
             console.error('[contest] Ошибка обработки конкурса:', error.message);
         }
 
-        const prefix = getPrefix();
+        const prefix = getPrefix(message.guild.id);
 
         if (!message.content.startsWith(prefix)) {
             // Если бота упомянули без команды — подскажем.

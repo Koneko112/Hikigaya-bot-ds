@@ -1,276 +1,40 @@
 /**
- * Экономика бота.
- *
- * Все операции чтения/записи идут через один кэш + атомарную запись.
- * Ключевые операции (списание, перевод, daily, work) выполняются синхронно,
- * поэтому «проверил баланс → списал» не может прерваться другой операцией.
+ * Multi-guild wrapper for config/economyManager.js.
+ * Backward compatible: default API works with primary guild.
+ * Use manager.forGuild(guildId) for a specific guild.
  */
-const fs = require('fs');
+const path = require('path');
 const { createStore } = require('../utils/jsonStore');
-const { dataPath } = require('./paths');
+const { guildDataPath, getPrimaryGuildId } = require('./paths');
+const settings = require('./settings');
 
-const ECONOMY_FILE = dataPath('economy.json');
-const LEGACY_INVENTORY_FILE = dataPath('inventory.json');
+const SOURCE = "/**\n * Экономика бота.\n *\n * Все операции чтения/записи идут через один кэш + атомарную запись.\n * Ключевые операции (списание, перевод, daily, work) выполняются синхронно,\n * поэтому «проверил баланс → списал» не может прерваться другой операцией.\n */\nconst fs = require('fs');\nconst { createStore } = require('../utils/jsonStore');\nconst { dataPath } = require('./paths');\n\nconst ECONOMY_FILE = dataPath('economy.json');\nconst LEGACY_INVENTORY_FILE = dataPath('inventory.json');\n\nconst store = createStore(ECONOMY_FILE, {});\n\nfunction createUser() {\n    return {\n        balance: 0,\n        lastDaily: null,\n        lastWork: null,\n        inventory: [],\n        total_earned: 0,\n        total_spent: 0,\n        bank: 0,\n    };\n}\n\nfunction ensureUser(userId) {\n    const id = String(userId);\n    const data = store.get();\n    let changed = false;\n\n    if (!data[id] || typeof data[id] !== 'object') {\n        data[id] = createUser();\n        changed = true;\n    }\n\n    const template = createUser();\n    for (const [key, value] of Object.entries(template)) {\n        if (data[id][key] === undefined) {\n            data[id][key] = value;\n            changed = true;\n        }\n    }\n\n    if (!Array.isArray(data[id].inventory)) {\n        data[id].inventory = [];\n        changed = true;\n    }\n\n    if (changed) store.markDirty();\n    return data[id];\n}\n\n/**\n * Одноразовая миграция старого data/inventory.json в экономику.\n * Старый файл не удаляем — пусть останется как резервная копия.\n */\n(function migrateLegacyInventory() {\n    try {\n        if (!fs.existsSync(LEGACY_INVENTORY_FILE)) return;\n        const legacy = JSON.parse(fs.readFileSync(LEGACY_INVENTORY_FILE, 'utf8'));\n        if (!legacy || typeof legacy !== 'object') return;\n\n        let migrated = 0;\n        for (const [userId, items] of Object.entries(legacy)) {\n            if (!Array.isArray(items) || items.length === 0) continue;\n            const user = ensureUser(userId);\n            if (user.inventory.length > 0) continue;\n            user.inventory = items.map((item) => ({\n                id: item.id,\n                name: item.name || `Товар #${item.id}`,\n                price: item.price || 0,\n                purchasedAt: item.purchasedAt || Date.now(),\n                legacy: true,\n            }));\n            migrated += items.length;\n        }\n        if (migrated > 0) {\n            store.markDirty();\n            console.log(`💰 Перенесено предметов из inventory.json: ${migrated}`);\n        }\n    } catch (error) {\n        console.error('Не удалось мигрировать inventory.json:', error.message);\n    }\n})();\n\nfunction getUserData(userId) {\n    return ensureUser(userId);\n}\n\nfunction getUserBalance(userId) {\n    return ensureUser(userId).balance || 0;\n}\n\nfunction sanitizeAmount(amount) {\n    const value = Number(amount);\n    if (!Number.isFinite(value)) return 0;\n    return Math.trunc(value);\n}\n\n/** Добавить/списать монеты. Баланс не уходит в минус. */\nfunction addBalance(userId, amount) {\n    const delta = sanitizeAmount(amount);\n    const user = ensureUser(userId);\n\n    if (delta === 0) return user.balance;\n\n    if (delta > 0) {\n        user.balance += delta;\n        user.total_earned = (user.total_earned || 0) + delta;\n    } else {\n        const spent = Math.min(user.balance, Math.abs(delta));\n        user.balance -= spent;\n        user.total_spent = (user.total_spent || 0) + spent;\n    }\n\n    store.markDirty();\n    return user.balance;\n}\n\n/**\n * Атомарно списать деньги, если их хватает.\n * @returns {boolean} true — списано, false — недостаточно средств.\n */\nfunction trySpend(userId, amount) {\n    const cost = sanitizeAmount(amount);\n    if (cost <= 0) return false;\n\n    const user = ensureUser(userId);\n    if (user.balance < cost) return false;\n\n    user.balance -= cost;\n    user.total_spent = (user.total_spent || 0) + cost;\n    store.markDirty();\n    return true;\n}\n\n/** Атомарный перевод между пользователями. */\nfunction transfer(fromUserId, toUserId, amount) {\n    const value = sanitizeAmount(amount);\n    if (value <= 0) return { ok: false, error: 'Сумма должна быть больше нуля' };\n    if (String(fromUserId) === String(toUserId)) {\n        return { ok: false, error: 'Нельзя перевести монеты самому себе' };\n    }\n\n    const from = ensureUser(fromUserId);\n    if (from.balance < value) {\n        return { ok: false, error: `Недостаточно средств. У тебя ${from.balance} монет` };\n    }\n\n    const to = ensureUser(toUserId);\n    from.balance -= value;\n    from.total_spent = (from.total_spent || 0) + value;\n    from.total_sent = (from.total_sent || 0) + value;\n\n    to.balance += value;\n    to.total_earned = (to.total_earned || 0) + value;\n    to.total_received = (to.total_received || 0) + value;\n\n    store.markDirty();\n    return { ok: true, fromBalance: from.balance, toBalance: to.balance };\n}\n\nfunction setLastDaily(userId, date) {\n    const user = ensureUser(userId);\n    user.lastDaily = date;\n    store.markDirty();\n}\n\nfunction canTakeDaily(userId) {\n    const user = ensureUser(userId);\n    if (!user.lastDaily) return true;\n    const diff = Date.now() - new Date(user.lastDaily).getTime();\n    return !Number.isFinite(diff) ? true : diff >= 24 * 60 * 60 * 1000;\n}\n\nfunction dailyCooldownLeft(userId) {\n    const user = ensureUser(userId);\n    if (!user.lastDaily) return 0;\n    const passed = Date.now() - new Date(user.lastDaily).getTime();\n    return Math.max(0, 24 * 60 * 60 * 1000 - passed);\n}\n\n/** Атомарно забрать daily. */\nfunction claimDaily(userId, amount) {\n    if (!canTakeDaily(userId)) {\n        return { ok: false, msLeft: dailyCooldownLeft(userId) };\n    }\n    const value = Math.max(0, sanitizeAmount(amount));\n    const user = ensureUser(userId);\n    user.balance += value;\n    user.total_earned = (user.total_earned || 0) + value;\n    user.lastDaily = new Date().toISOString();\n    store.markDirty();\n    return { ok: true, amount: value, balance: user.balance };\n}\n\nfunction getInventory(userId) {\n    return ensureUser(userId).inventory || [];\n}\n\nfunction addToInventory(userId, item) {\n    const user = ensureUser(userId);\n    user.inventory.push(item);\n    store.markDirty();\n    return user.inventory;\n}\n\nfunction getWorkCooldownLeft(userId, cooldownMs) {\n    const user = ensureUser(userId);\n    if (!user.lastWork) return 0;\n    const passed = Date.now() - new Date(user.lastWork).getTime();\n    return Math.max(0, cooldownMs - passed);\n}\n\n/**\n * Атомарная работа: проверка кулдауна + начисление.\n * @returns {{ok: boolean, amount?: number, balance?: number, msLeft?: number}}\n */\nfunction work(userId, { min = 50, max = 200, cooldownMs = 10 * 60 * 1000 } = {}) {\n    const cooldownLeft = getWorkCooldownLeft(userId, cooldownMs);\n    if (cooldownLeft > 0) return { ok: false, msLeft: cooldownLeft };\n\n    const low = Math.max(1, sanitizeAmount(min) || 1);\n    const high = Math.max(low, sanitizeAmount(max) || low);\n    const amount = Math.floor(Math.random() * (high - low + 1)) + low;\n\n    const user = ensureUser(userId);\n    user.balance += amount;\n    user.total_earned = (user.total_earned || 0) + amount;\n    user.lastWork = new Date().toISOString();\n    store.markDirty();\n\n    return { ok: true, amount, balance: user.balance };\n}\n\nfunction getAllUsers() {\n    return Object.entries(store.get()).map(([id, data]) => ({\n        id,\n        balance: data.balance || 0,\n        lastDaily: data.lastDaily || null,\n        lastWork: data.lastWork || null,\n        inventory: data.inventory || [],\n    }));\n}\n\nfunction getLeaderboard(limit = 10) {\n    return Object.entries(store.get())\n        .map(([id, data]) => ({\n            id,\n            balance: data.balance || 0,\n            total_earned: data.total_earned || 0,\n        }))\n        .sort((a, b) => b.balance - a.balance)\n        .slice(0, Math.max(1, limit));\n}\n\nmodule.exports = {\n    getUserData,\n    getUserBalance,\n    addBalance,\n    trySpend,\n    transfer,\n    setLastDaily,\n    canTakeDaily,\n    dailyCooldownLeft,\n    claimDaily,\n    getInventory,\n    addToInventory,\n    getAllUsers,\n    getWorkCooldownLeft,\n    work,\n    getLeaderboard,\n};\n";
+const cache = new Map();
 
-const store = createStore(ECONOMY_FILE, {});
-
-function createUser() {
-    return {
-        balance: 0,
-        lastDaily: null,
-        lastWork: null,
-        inventory: [],
-        total_earned: 0,
-        total_spent: 0,
-        bank: 0,
+function buildApi(guildId) {
+    const gid = String(guildId || settings.defaultGuildId || settings.guildId || getPrimaryGuildId()).trim();
+    if (cache.has(gid)) return cache.get(gid);
+    const legacy = (gid === getPrimaryGuildId());
+    const localRequire = (id) => {
+        if (id === '../utils/jsonStore') {
+            return {
+                createStore: (file, defaults) => createStore(
+                    legacy ? file : guildDataPath(gid, path.basename(file)),
+                    defaults
+                ),
+            };
+        }
+        return require(id);
     };
+    const mod = { exports: {} };
+    const fn = new Function('require', 'module', 'exports', '__filename', '__dirname', SOURCE);
+    fn(localRequire, mod, mod.exports, __filename, __dirname);
+    const api = mod.exports;
+    api.guildId = gid;
+    cache.set(gid, api);
+    return api;
 }
 
-function ensureUser(userId) {
-    const id = String(userId);
-    const data = store.get();
-    let changed = false;
-
-    if (!data[id] || typeof data[id] !== 'object') {
-        data[id] = createUser();
-        changed = true;
-    }
-
-    const template = createUser();
-    for (const [key, value] of Object.entries(template)) {
-        if (data[id][key] === undefined) {
-            data[id][key] = value;
-            changed = true;
-        }
-    }
-
-    if (!Array.isArray(data[id].inventory)) {
-        data[id].inventory = [];
-        changed = true;
-    }
-
-    if (changed) store.markDirty();
-    return data[id];
-}
-
-/**
- * Одноразовая миграция старого data/inventory.json в экономику.
- * Старый файл не удаляем — пусть останется как резервная копия.
- */
-(function migrateLegacyInventory() {
-    try {
-        if (!fs.existsSync(LEGACY_INVENTORY_FILE)) return;
-        const legacy = JSON.parse(fs.readFileSync(LEGACY_INVENTORY_FILE, 'utf8'));
-        if (!legacy || typeof legacy !== 'object') return;
-
-        let migrated = 0;
-        for (const [userId, items] of Object.entries(legacy)) {
-            if (!Array.isArray(items) || items.length === 0) continue;
-            const user = ensureUser(userId);
-            if (user.inventory.length > 0) continue;
-            user.inventory = items.map((item) => ({
-                id: item.id,
-                name: item.name || `Товар #${item.id}`,
-                price: item.price || 0,
-                purchasedAt: item.purchasedAt || Date.now(),
-                legacy: true,
-            }));
-            migrated += items.length;
-        }
-        if (migrated > 0) {
-            store.markDirty();
-            console.log(`💰 Перенесено предметов из inventory.json: ${migrated}`);
-        }
-    } catch (error) {
-        console.error('Не удалось мигрировать inventory.json:', error.message);
-    }
-})();
-
-function getUserData(userId) {
-    return ensureUser(userId);
-}
-
-function getUserBalance(userId) {
-    return ensureUser(userId).balance || 0;
-}
-
-function sanitizeAmount(amount) {
-    const value = Number(amount);
-    if (!Number.isFinite(value)) return 0;
-    return Math.trunc(value);
-}
-
-/** Добавить/списать монеты. Баланс не уходит в минус. */
-function addBalance(userId, amount) {
-    const delta = sanitizeAmount(amount);
-    const user = ensureUser(userId);
-
-    if (delta === 0) return user.balance;
-
-    if (delta > 0) {
-        user.balance += delta;
-        user.total_earned = (user.total_earned || 0) + delta;
-    } else {
-        const spent = Math.min(user.balance, Math.abs(delta));
-        user.balance -= spent;
-        user.total_spent = (user.total_spent || 0) + spent;
-    }
-
-    store.markDirty();
-    return user.balance;
-}
-
-/**
- * Атомарно списать деньги, если их хватает.
- * @returns {boolean} true — списано, false — недостаточно средств.
- */
-function trySpend(userId, amount) {
-    const cost = sanitizeAmount(amount);
-    if (cost <= 0) return false;
-
-    const user = ensureUser(userId);
-    if (user.balance < cost) return false;
-
-    user.balance -= cost;
-    user.total_spent = (user.total_spent || 0) + cost;
-    store.markDirty();
-    return true;
-}
-
-/** Атомарный перевод между пользователями. */
-function transfer(fromUserId, toUserId, amount) {
-    const value = sanitizeAmount(amount);
-    if (value <= 0) return { ok: false, error: 'Сумма должна быть больше нуля' };
-    if (String(fromUserId) === String(toUserId)) {
-        return { ok: false, error: 'Нельзя перевести монеты самому себе' };
-    }
-
-    const from = ensureUser(fromUserId);
-    if (from.balance < value) {
-        return { ok: false, error: `Недостаточно средств. У тебя ${from.balance} монет` };
-    }
-
-    const to = ensureUser(toUserId);
-    from.balance -= value;
-    from.total_spent = (from.total_spent || 0) + value;
-    from.total_sent = (from.total_sent || 0) + value;
-
-    to.balance += value;
-    to.total_earned = (to.total_earned || 0) + value;
-    to.total_received = (to.total_received || 0) + value;
-
-    store.markDirty();
-    return { ok: true, fromBalance: from.balance, toBalance: to.balance };
-}
-
-function setLastDaily(userId, date) {
-    const user = ensureUser(userId);
-    user.lastDaily = date;
-    store.markDirty();
-}
-
-function canTakeDaily(userId) {
-    const user = ensureUser(userId);
-    if (!user.lastDaily) return true;
-    const diff = Date.now() - new Date(user.lastDaily).getTime();
-    return !Number.isFinite(diff) ? true : diff >= 24 * 60 * 60 * 1000;
-}
-
-function dailyCooldownLeft(userId) {
-    const user = ensureUser(userId);
-    if (!user.lastDaily) return 0;
-    const passed = Date.now() - new Date(user.lastDaily).getTime();
-    return Math.max(0, 24 * 60 * 60 * 1000 - passed);
-}
-
-/** Атомарно забрать daily. */
-function claimDaily(userId, amount) {
-    if (!canTakeDaily(userId)) {
-        return { ok: false, msLeft: dailyCooldownLeft(userId) };
-    }
-    const value = Math.max(0, sanitizeAmount(amount));
-    const user = ensureUser(userId);
-    user.balance += value;
-    user.total_earned = (user.total_earned || 0) + value;
-    user.lastDaily = new Date().toISOString();
-    store.markDirty();
-    return { ok: true, amount: value, balance: user.balance };
-}
-
-function getInventory(userId) {
-    return ensureUser(userId).inventory || [];
-}
-
-function addToInventory(userId, item) {
-    const user = ensureUser(userId);
-    user.inventory.push(item);
-    store.markDirty();
-    return user.inventory;
-}
-
-function getWorkCooldownLeft(userId, cooldownMs) {
-    const user = ensureUser(userId);
-    if (!user.lastWork) return 0;
-    const passed = Date.now() - new Date(user.lastWork).getTime();
-    return Math.max(0, cooldownMs - passed);
-}
-
-/**
- * Атомарная работа: проверка кулдауна + начисление.
- * @returns {{ok: boolean, amount?: number, balance?: number, msLeft?: number}}
- */
-function work(userId, { min = 50, max = 200, cooldownMs = 10 * 60 * 1000 } = {}) {
-    const cooldownLeft = getWorkCooldownLeft(userId, cooldownMs);
-    if (cooldownLeft > 0) return { ok: false, msLeft: cooldownLeft };
-
-    const low = Math.max(1, sanitizeAmount(min) || 1);
-    const high = Math.max(low, sanitizeAmount(max) || low);
-    const amount = Math.floor(Math.random() * (high - low + 1)) + low;
-
-    const user = ensureUser(userId);
-    user.balance += amount;
-    user.total_earned = (user.total_earned || 0) + amount;
-    user.lastWork = new Date().toISOString();
-    store.markDirty();
-
-    return { ok: true, amount, balance: user.balance };
-}
-
-function getAllUsers() {
-    return Object.entries(store.get()).map(([id, data]) => ({
-        id,
-        balance: data.balance || 0,
-        lastDaily: data.lastDaily || null,
-        lastWork: data.lastWork || null,
-        inventory: data.inventory || [],
-    }));
-}
-
-function getLeaderboard(limit = 10) {
-    return Object.entries(store.get())
-        .map(([id, data]) => ({
-            id,
-            balance: data.balance || 0,
-            total_earned: data.total_earned || 0,
-        }))
-        .sort((a, b) => b.balance - a.balance)
-        .slice(0, Math.max(1, limit));
-}
-
-module.exports = {
-    getUserData,
-    getUserBalance,
-    addBalance,
-    trySpend,
-    transfer,
-    setLastDaily,
-    canTakeDaily,
-    dailyCooldownLeft,
-    claimDaily,
-    getInventory,
-    addToInventory,
-    getAllUsers,
-    getWorkCooldownLeft,
-    work,
-    getLeaderboard,
-};
+const def = buildApi(settings.defaultGuildId || settings.guildId);
+def.forGuild = (guildId) => buildApi(guildId);
+module.exports = def;

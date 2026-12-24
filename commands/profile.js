@@ -1,5 +1,6 @@
 const { EmbedBuilder } = require('discord.js');
 const economyManager = require('../config/economyManager');
+function eco(message){ return message && message.guild ? economyManager.forGuild(message.guild.id) : economyManager; }
 const shopManager = require('../config/shopManager');
 const { createStore } = require('../utils/jsonStore');
 const { dataPath } = require('../config/paths');
@@ -45,9 +46,9 @@ module.exports = {
         }
 
         const userId = targetUser.id;
-        const userData = economyManager.getUserData(userId);
+        const userData = eco(message).getUserData(userId);
         const userStats = getUserStats(userId);
-        const inventory = economyManager.getInventory(userId);
+        const inventory = eco(message).getInventory(userId);
 
         // Группируем одинаковые предметы.
         const counts = new Map();
@@ -59,7 +60,7 @@ module.exports = {
 
         const inventoryLines = counts.size
             ? [...counts.values()].map(({ item, count }) => {
-                const shopItem = shopManager.getItem(item.id);
+                const shopItem = (shopManager.forGuild ? shopManager.forGuild(message.guild.id) : shopManager).getItem(item.id);
                 const name = shopItem?.name || item.name || `Товар #${item.id}`;
                 const emoji = shopItem?.emoji || '📦';
                 return `${emoji} **${name}** x${count}`;

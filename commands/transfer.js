@@ -1,5 +1,6 @@
 const { EmbedBuilder } = require('discord.js');
 const economyManager = require('../config/economyManager');
+function eco(message){ return message && message.guild ? economyManager.forGuild(message.guild.id) : economyManager; }
 const settings = require('../config/settings');
 
 module.exports = {
@@ -27,7 +28,7 @@ module.exports = {
             return message.reply(`❌ Максимум за перевод — **${settings.transferMax}** монет.`);
         }
 
-        const result = economyManager.transfer(message.author.id, target.id, amount);
+        const result = eco(message).transfer(message.author.id, target.id, amount);
         if (!result.ok) {
             return message.reply(`❌ ${result.error}`);
         }

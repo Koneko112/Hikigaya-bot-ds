@@ -155,11 +155,11 @@ module.exports = {
     buildEmbed,
     buildComponents,
     isAdmin,
-    getPrefix() {
-        return configManager.getConfig().prefix || settings.prefix || '!';
+    getPrefix(guildId) {
+        return (configManager.forGuild ? configManager.forGuild(guildId) : configManager).getConfig().prefix || settings.prefix || '!';
     },
     async execute(message, args, client) {
-        const prefix = configManager.getConfig().prefix || settings.prefix || '!';
+        const prefix = this.getPrefix(message.guild?.id);
         const admin = isAdmin(message.member, message.author.id);
 
         let view = 'player';

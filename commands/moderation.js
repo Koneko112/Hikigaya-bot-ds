@@ -18,7 +18,7 @@ module.exports = {
         if (!user) return message.reply('❌ Упомяни пользователя: `!give @user 100`');
         if (!Number.isFinite(amount) || amount <= 0) return message.reply('❌ Укажи положительную сумму.');
 
-        const balance = economyManager.addBalance(user.id, amount);
+        const balance = (economyManager.forGuild ? economyManager.forGuild(message.guild.id) : economyManager).addBalance(user.id, amount);
         await message.reply(`✅ Выдано **${amount}** монет пользователю ${user}. Его баланс: **${balance}**.`);
 
         await logAction(message.guild, {

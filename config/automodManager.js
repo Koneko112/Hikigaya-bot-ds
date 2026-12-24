@@ -1,217 +1,40 @@
 /**
- * Настройки автомодерации.
- *
- * Хранятся в data/automod.json и синхронизируются в облако вместе с остальными данными.
- * Все значения нормализуются: мусор из формы или старого файла не ломает бота.
+ * Multi-guild wrapper for config/automodManager.js.
+ * Backward compatible: default API works with primary guild.
+ * Use manager.forGuild(guildId) for a specific guild.
  */
+const path = require('path');
 const { createStore } = require('../utils/jsonStore');
-const { dataPath } = require('./paths');
+const { guildDataPath, getPrimaryGuildId } = require('./paths');
+const settings = require('./settings');
 
-const AUTOMOD_FILE = dataPath('automod.json');
+const SOURCE = "/**\n * Настройки автомодерации.\n *\n * Хранятся в data/automod.json и синхронизируются в облако вместе с остальными данными.\n * Все значения нормализуются: мусор из формы или старого файла не ломает бота.\n */\nconst { createStore } = require('../utils/jsonStore');\nconst { dataPath } = require('./paths');\n\nconst AUTOMOD_FILE = dataPath('automod.json');\n\nconst DEFAULT_CONFIG = {\n    enabled: true,\n    notifyChannel: true,\n    dmUser: true,\n    deleteMessage: true,\n    // Пауза между автоматическими наказаниями: защита от «каскада» за один спам-залп.\n    cooldownSeconds: 12,\n    warnDecayDays: 30,\n    ignoredChannelIds: [],\n    exemptRoleIds: [],\n    rules: {\n        badWords: {\n            enabled: true,\n            words: [\n                'блядь', 'блят', 'хуй', 'пизд', 'ебат', 'ебал', 'ебан', 'ёбан',\n                'сука', 'мудак', 'долбоеб', 'пидор', 'шлюха', 'нахуй',\n            ],\n        },\n        invites: { enabled: true },\n        links: {\n            enabled: true,\n            whitelist: [\n                'youtube.com', 'youtu.be', 'twitch.tv', 'tenor.com', 'giphy.com',\n                'imgur.com', 'discord.com', 'discordapp.com', 'github.com',\n            ],\n        },\n        caps: { enabled: true, minLength: 15, percent: 70 },\n        mentions: { enabled: true, max: 5 },\n        spam: { enabled: true, count: 6, seconds: 8 },\n        repeats: { enabled: true, count: 4, seconds: 20 },\n    },\n    // Лестница наказаний: страйк → действие. Последняя ступень повторяется для всех, кто выше.\n    ladder: [\n        { strikes: 1, action: 'warn', minutes: 0 },\n        { strikes: 2, action: 'mute', minutes: 10 },\n        { strikes: 3, action: 'mute', minutes: 60 },\n        { strikes: 4, action: 'mute', minutes: 1440 },\n        { strikes: 5, action: 'mute', minutes: 10080 },\n    ],\n};\n\nconst store = createStore(AUTOMOD_FILE, DEFAULT_CONFIG);\n\nfunction clampInt(value, min, max, fallback) {\n    const number = Number.parseInt(value, 10);\n    if (!Number.isFinite(number)) return fallback;\n    return Math.min(max, Math.max(min, number));\n}\n\nfunction stringList(value, limit = 300) {\n    const source = Array.isArray(value) ? value : String(value || '').split(/[\\n,;]+/);\n    const result = [];\n    for (const item of source) {\n        const text = String(item || '').trim();\n        if (!text) continue;\n        if (!result.includes(text)) result.push(text);\n        if (result.length >= limit) break;\n    }\n    return result;\n}\n\nfunction idList(value) {\n    return stringList(value)\n        .map((item) => {\n            const mention = item.match(/^<[#@][&!]?(\\d{17,20})>$/) || item.match(/^(\\d{17,20})$/);\n            return mention ? mention[1] : null;\n        })\n        .filter(Boolean);\n}\n\nfunction normalizeWords(value) {\n    return stringList(value)\n        .map((word) => word.toLowerCase().replace(/ё/g, 'е').replace(/\\s+/g, ' '))\n        .filter(Boolean)\n        .slice(0, 200);\n}\n\nfunction normalizeHost(value) {\n    return String(value || '')\n        .trim()\n        .toLowerCase()\n        .replace(/^https?:\\/\\//, '')\n        .replace(/^www\\./, '')\n        .replace(/\\/.*$/, '')\n        .replace(/:\\d+$/, '');\n}\n\nfunction normalizeLadder(value) {\n    const source = Array.isArray(value) && value.length ? value : DEFAULT_CONFIG.ladder;\n    const seen = new Set();\n    const result = [];\n\n    for (const item of source) {\n        if (!item || typeof item !== 'object') continue;\n        const strikes = clampInt(item.strikes, 1, 100, 0);\n        if (!strikes || seen.has(strikes)) continue;\n\n        const action = item.action === 'mute' ? 'mute' : 'warn';\n        const minutes = action === 'mute' ? clampInt(item.minutes, 1, 40320, 10) : 0;\n        result.push({ strikes, action, minutes });\n        seen.add(strikes);\n    }\n\n    result.sort((a, b) => a.strikes - b.strikes);\n    if (!result.length || result[0].strikes !== 1) {\n        result.unshift({ strikes: 1, action: 'warn', minutes: 0 });\n    }\n    return result;\n}\n\nfunction normalize(input) {\n    const data = input && typeof input === 'object' ? input : {};\n    const sourceRules = data.rules && typeof data.rules === 'object' ? data.rules : {};\n    const defaults = DEFAULT_CONFIG.rules;\n    const rule = (name) => (sourceRules[name] && typeof sourceRules[name] === 'object' ? sourceRules[name] : {});\n    const enabledByDefault = (name) => (Object.prototype.hasOwnProperty.call(sourceRules, name)\n        ? sourceRules[name].enabled !== false\n        : defaults[name].enabled);\n\n    const badWords = rule('badWords');\n    const links = rule('links');\n    const caps = rule('caps');\n    const mentions = rule('mentions');\n    const spam = rule('spam');\n    const repeats = rule('repeats');\n\n    return {\n        enabled: data.enabled !== false,\n        notifyChannel: data.notifyChannel !== false,\n        dmUser: data.dmUser !== false,\n        deleteMessage: data.deleteMessage !== false,\n        cooldownSeconds: clampInt(data.cooldownSeconds, 0, 300, DEFAULT_CONFIG.cooldownSeconds),\n        warnDecayDays: clampInt(data.warnDecayDays, 0, 365, DEFAULT_CONFIG.warnDecayDays),\n        ignoredChannelIds: idList(data.ignoredChannelIds),\n        exemptRoleIds: idList(data.exemptRoleIds),\n        rules: {\n            badWords: {\n                enabled: Object.prototype.hasOwnProperty.call(sourceRules, 'badWords')\n                    ? badWords.enabled !== false\n                    : defaults.badWords.enabled,\n                words: Object.prototype.hasOwnProperty.call(badWords, 'words')\n                    ? normalizeWords(badWords.words)\n                    : normalizeWords(defaults.badWords.words),\n            },\n            invites: { enabled: enabledByDefault('invites') },\n            links: {\n                enabled: enabledByDefault('links'),\n                whitelist: stringList(\n                    Object.prototype.hasOwnProperty.call(links, 'whitelist') ? links.whitelist : defaults.links.whitelist,\n                ).map(normalizeHost).filter(Boolean),\n            },\n            caps: {\n                enabled: enabledByDefault('caps'),\n                minLength: clampInt(caps.minLength, 4, 100, defaults.caps.minLength),\n                percent: clampInt(caps.percent, 50, 100, defaults.caps.percent),\n            },\n            mentions: {\n                enabled: enabledByDefault('mentions'),\n                max: clampInt(mentions.max, 2, 20, defaults.mentions.max),\n            },\n            spam: {\n                enabled: enabledByDefault('spam'),\n                count: clampInt(spam.count, 2, 20, defaults.spam.count),\n                seconds: clampInt(spam.seconds, 2, 60, defaults.spam.seconds),\n            },\n            repeats: {\n                enabled: enabledByDefault('repeats'),\n                count: clampInt(repeats.count, 2, 10, defaults.repeats.count),\n                seconds: clampInt(repeats.seconds, 2, 120, defaults.repeats.seconds),\n            },\n        },\n        ladder: normalizeLadder(data.ladder),\n    };\n}\n\nfunction getConfig() {\n    return normalize(store.get());\n}\n\nfunction saveConfig(input) {\n    const next = normalize(input);\n    store.set(next);\n    return next;\n}\n\n/** Какое наказание положено за указанное число страйков. */\nfunction punishmentFor(config, strikes) {\n    const ladder = (config && config.ladder) || DEFAULT_CONFIG.ladder;\n    let chosen = ladder[0];\n    for (const step of ladder) {\n        if (strikes >= step.strikes) chosen = step;\n    }\n    return chosen;\n}\n\nmodule.exports = {\n    AUTOMOD_FILE,\n    DEFAULT_CONFIG,\n    getConfig,\n    saveConfig,\n    normalize,\n    normalizeLadder,\n    punishmentFor,\n    clampInt,\n    stringList,\n};\n";
+const cache = new Map();
 
-const DEFAULT_CONFIG = {
-    enabled: true,
-    notifyChannel: true,
-    dmUser: true,
-    deleteMessage: true,
-    // Пауза между автоматическими наказаниями: защита от «каскада» за один спам-залп.
-    cooldownSeconds: 12,
-    warnDecayDays: 30,
-    ignoredChannelIds: [],
-    exemptRoleIds: [],
-    rules: {
-        badWords: {
-            enabled: true,
-            words: [
-                'блядь', 'блят', 'хуй', 'пизд', 'ебат', 'ебал', 'ебан', 'ёбан',
-                'сука', 'мудак', 'долбоеб', 'пидор', 'шлюха', 'нахуй',
-            ],
-        },
-        invites: { enabled: true },
-        links: {
-            enabled: true,
-            whitelist: [
-                'youtube.com', 'youtu.be', 'twitch.tv', 'tenor.com', 'giphy.com',
-                'imgur.com', 'discord.com', 'discordapp.com', 'github.com',
-            ],
-        },
-        caps: { enabled: true, minLength: 15, percent: 70 },
-        mentions: { enabled: true, max: 5 },
-        spam: { enabled: true, count: 6, seconds: 8 },
-        repeats: { enabled: true, count: 4, seconds: 20 },
-    },
-    // Лестница наказаний: страйк → действие. Последняя ступень повторяется для всех, кто выше.
-    ladder: [
-        { strikes: 1, action: 'warn', minutes: 0 },
-        { strikes: 2, action: 'mute', minutes: 10 },
-        { strikes: 3, action: 'mute', minutes: 60 },
-        { strikes: 4, action: 'mute', minutes: 1440 },
-        { strikes: 5, action: 'mute', minutes: 10080 },
-    ],
-};
-
-const store = createStore(AUTOMOD_FILE, DEFAULT_CONFIG);
-
-function clampInt(value, min, max, fallback) {
-    const number = Number.parseInt(value, 10);
-    if (!Number.isFinite(number)) return fallback;
-    return Math.min(max, Math.max(min, number));
-}
-
-function stringList(value, limit = 300) {
-    const source = Array.isArray(value) ? value : String(value || '').split(/[\n,;]+/);
-    const result = [];
-    for (const item of source) {
-        const text = String(item || '').trim();
-        if (!text) continue;
-        if (!result.includes(text)) result.push(text);
-        if (result.length >= limit) break;
-    }
-    return result;
-}
-
-function idList(value) {
-    return stringList(value)
-        .map((item) => {
-            const mention = item.match(/^<[#@][&!]?(\d{17,20})>$/) || item.match(/^(\d{17,20})$/);
-            return mention ? mention[1] : null;
-        })
-        .filter(Boolean);
-}
-
-function normalizeWords(value) {
-    return stringList(value)
-        .map((word) => word.toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' '))
-        .filter(Boolean)
-        .slice(0, 200);
-}
-
-function normalizeHost(value) {
-    return String(value || '')
-        .trim()
-        .toLowerCase()
-        .replace(/^https?:\/\//, '')
-        .replace(/^www\./, '')
-        .replace(/\/.*$/, '')
-        .replace(/:\d+$/, '');
-}
-
-function normalizeLadder(value) {
-    const source = Array.isArray(value) && value.length ? value : DEFAULT_CONFIG.ladder;
-    const seen = new Set();
-    const result = [];
-
-    for (const item of source) {
-        if (!item || typeof item !== 'object') continue;
-        const strikes = clampInt(item.strikes, 1, 100, 0);
-        if (!strikes || seen.has(strikes)) continue;
-
-        const action = item.action === 'mute' ? 'mute' : 'warn';
-        const minutes = action === 'mute' ? clampInt(item.minutes, 1, 40320, 10) : 0;
-        result.push({ strikes, action, minutes });
-        seen.add(strikes);
-    }
-
-    result.sort((a, b) => a.strikes - b.strikes);
-    if (!result.length || result[0].strikes !== 1) {
-        result.unshift({ strikes: 1, action: 'warn', minutes: 0 });
-    }
-    return result;
-}
-
-function normalize(input) {
-    const data = input && typeof input === 'object' ? input : {};
-    const sourceRules = data.rules && typeof data.rules === 'object' ? data.rules : {};
-    const defaults = DEFAULT_CONFIG.rules;
-    const rule = (name) => (sourceRules[name] && typeof sourceRules[name] === 'object' ? sourceRules[name] : {});
-    const enabledByDefault = (name) => (Object.prototype.hasOwnProperty.call(sourceRules, name)
-        ? sourceRules[name].enabled !== false
-        : defaults[name].enabled);
-
-    const badWords = rule('badWords');
-    const links = rule('links');
-    const caps = rule('caps');
-    const mentions = rule('mentions');
-    const spam = rule('spam');
-    const repeats = rule('repeats');
-
-    return {
-        enabled: data.enabled !== false,
-        notifyChannel: data.notifyChannel !== false,
-        dmUser: data.dmUser !== false,
-        deleteMessage: data.deleteMessage !== false,
-        cooldownSeconds: clampInt(data.cooldownSeconds, 0, 300, DEFAULT_CONFIG.cooldownSeconds),
-        warnDecayDays: clampInt(data.warnDecayDays, 0, 365, DEFAULT_CONFIG.warnDecayDays),
-        ignoredChannelIds: idList(data.ignoredChannelIds),
-        exemptRoleIds: idList(data.exemptRoleIds),
-        rules: {
-            badWords: {
-                enabled: Object.prototype.hasOwnProperty.call(sourceRules, 'badWords')
-                    ? badWords.enabled !== false
-                    : defaults.badWords.enabled,
-                words: Object.prototype.hasOwnProperty.call(badWords, 'words')
-                    ? normalizeWords(badWords.words)
-                    : normalizeWords(defaults.badWords.words),
-            },
-            invites: { enabled: enabledByDefault('invites') },
-            links: {
-                enabled: enabledByDefault('links'),
-                whitelist: stringList(
-                    Object.prototype.hasOwnProperty.call(links, 'whitelist') ? links.whitelist : defaults.links.whitelist,
-                ).map(normalizeHost).filter(Boolean),
-            },
-            caps: {
-                enabled: enabledByDefault('caps'),
-                minLength: clampInt(caps.minLength, 4, 100, defaults.caps.minLength),
-                percent: clampInt(caps.percent, 50, 100, defaults.caps.percent),
-            },
-            mentions: {
-                enabled: enabledByDefault('mentions'),
-                max: clampInt(mentions.max, 2, 20, defaults.mentions.max),
-            },
-            spam: {
-                enabled: enabledByDefault('spam'),
-                count: clampInt(spam.count, 2, 20, defaults.spam.count),
-                seconds: clampInt(spam.seconds, 2, 60, defaults.spam.seconds),
-            },
-            repeats: {
-                enabled: enabledByDefault('repeats'),
-                count: clampInt(repeats.count, 2, 10, defaults.repeats.count),
-                seconds: clampInt(repeats.seconds, 2, 120, defaults.repeats.seconds),
-            },
-        },
-        ladder: normalizeLadder(data.ladder),
+function buildApi(guildId) {
+    const gid = String(guildId || settings.defaultGuildId || settings.guildId || getPrimaryGuildId()).trim();
+    if (cache.has(gid)) return cache.get(gid);
+    const legacy = (gid === getPrimaryGuildId());
+    const localRequire = (id) => {
+        if (id === '../utils/jsonStore') {
+            return {
+                createStore: (file, defaults) => createStore(
+                    legacy ? file : guildDataPath(gid, path.basename(file)),
+                    defaults
+                ),
+            };
+        }
+        return require(id);
     };
+    const mod = { exports: {} };
+    const fn = new Function('require', 'module', 'exports', '__filename', '__dirname', SOURCE);
+    fn(localRequire, mod, mod.exports, __filename, __dirname);
+    const api = mod.exports;
+    api.guildId = gid;
+    cache.set(gid, api);
+    return api;
 }
 
-function getConfig() {
-    return normalize(store.get());
-}
-
-function saveConfig(input) {
-    const next = normalize(input);
-    store.set(next);
-    return next;
-}
-
-/** Какое наказание положено за указанное число страйков. */
-function punishmentFor(config, strikes) {
-    const ladder = (config && config.ladder) || DEFAULT_CONFIG.ladder;
-    let chosen = ladder[0];
-    for (const step of ladder) {
-        if (strikes >= step.strikes) chosen = step;
-    }
-    return chosen;
-}
-
-module.exports = {
-    AUTOMOD_FILE,
-    DEFAULT_CONFIG,
-    getConfig,
-    saveConfig,
-    normalize,
-    normalizeLadder,
-    punishmentFor,
-    clampInt,
-    stringList,
-};
+const def = buildApi(settings.defaultGuildId || settings.guildId);
+def.forGuild = (guildId) => buildApi(guildId);
+module.exports = def;

@@ -7,7 +7,7 @@ module.exports = {
     description: 'Показать баланс',
     async execute(message) {
         const target = message.mentions.users.first() || message.author;
-        const data = economyManager.getUserData(target.id);
+        const data = (economyManager.forGuild ? economyManager.forGuild(message.guild.id) : economyManager).getUserData(target.id);
 
         const embed = new EmbedBuilder()
             .setColor(0xe8e8ef)

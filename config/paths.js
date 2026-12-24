@@ -62,6 +62,30 @@ function dataPath(...parts) {
     return path.join(DATA_DIR, ...parts);
 }
 
+function getPrimaryGuildId() {
+    return String(
+        process.env.GUILD_ID ||
+        (process.env.GUILD_IDS || '').split(',').map((s) => s.trim()).filter(Boolean)[0] ||
+        '1208677626961727528'
+    ).trim();
+}
+
+/**
+ * Путь к файлу данных конкретного сервера.
+ * Для основного сервера (первый из GUILD_ID / GUILD_IDS) используется legacy-папка data/.
+ * Для остальных серверов — data/guilds/<guildId>/... (изолированное хранилище).
+ */
+function guildDataPath(guildId, ...parts) {
+    const id = String(guildId || '').trim();
+    const primary = getPrimaryGuildId();
+    if (!id || id === primary) {
+        return path.join(DATA_DIR, ...parts);
+    }
+    const dir = path.join(DATA_DIR, 'guilds', id);
+    try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+    return path.join(dir, ...parts);
+}
+
 function uploadPath(...parts) {
     return path.join(UPLOADS_DIR, ...parts);
 }
@@ -95,6 +119,8 @@ module.exports = {
     DATA_DIR,
     UPLOADS_DIR,
     dataPath,
+    getPrimaryGuildId,
+    guildDataPath,
     uploadPath,
     toStoredPath,
     resolveUploadPath,

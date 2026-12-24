@@ -1,75 +1,40 @@
+/**
+ * Multi-guild wrapper for config/shopManager.js.
+ * Backward compatible: default API works with primary guild.
+ * Use manager.forGuild(guildId) for a specific guild.
+ */
+const path = require('path');
 const { createStore } = require('../utils/jsonStore');
-const { dataPath } = require('./paths');
+const { guildDataPath, getPrimaryGuildId } = require('./paths');
+const settings = require('./settings');
 
-const SHOP_FILE = dataPath('shop.json');
+const SOURCE = "const { createStore } = require('../utils/jsonStore');\nconst { dataPath } = require('./paths');\n\nconst SHOP_FILE = dataPath('shop.json');\n\nconst defaultShop = {\n    items: [\n        { id: 1, name: '🎣 Удочка', price: 500, description: 'Позволяет ловить рыбу', emoji: '🎣' },\n        { id: 2, name: '⛏️ Кирка', price: 800, description: 'Добыча руды', emoji: '⛏️' },\n        { id: 3, name: '🐉 Питомец', price: 2000, description: 'Верный спутник', emoji: '🐉' },\n    ],\n    roles: [],\n};\n\nconst store = createStore(SHOP_FILE, defaultShop);\n\nfunction normalize() {\n    const shop = store.get();\n    let changed = false;\n    if (!Array.isArray(shop.items)) {\n        shop.items = [];\n        changed = true;\n    }\n    if (!Array.isArray(shop.roles)) {\n        shop.roles = [];\n        changed = true;\n    }\n    if (changed) store.markDirty();\n    return shop;\n}\n\nfunction getShop() {\n    return normalize();\n}\n\nfunction getItem(itemId) {\n    return normalize().items.find((item) => String(item.id) === String(itemId)) || null;\n}\n\nfunction getRole(roleId) {\n    return normalize().roles.find((role) => String(role.id) === String(roleId)) || null;\n}\n\nfunction addRole(role) {\n    const shop = normalize();\n    if (shop.roles.some((item) => String(item.id) === String(role.id))) return false;\n    shop.roles.push(role);\n    store.markDirty();\n    return true;\n}\n\nfunction updateRole(roleId, updates) {\n    const role = getRole(roleId);\n    if (!role) return null;\n    Object.assign(role, updates);\n    store.markDirty();\n    return role;\n}\n\nfunction removeRole(roleId) {\n    const shop = normalize();\n    const before = shop.roles.length;\n    shop.roles = shop.roles.filter((role) => String(role.id) !== String(roleId));\n    if (shop.roles.length !== before) store.markDirty();\n    return before !== shop.roles.length;\n}\n\nmodule.exports = {\n    getShop,\n    getItem,\n    getRole,\n    addRole,\n    updateRole,\n    removeRole,\n};\n";
+const cache = new Map();
 
-const defaultShop = {
-    items: [
-        { id: 1, name: '🎣 Удочка', price: 500, description: 'Позволяет ловить рыбу', emoji: '🎣' },
-        { id: 2, name: '⛏️ Кирка', price: 800, description: 'Добыча руды', emoji: '⛏️' },
-        { id: 3, name: '🐉 Питомец', price: 2000, description: 'Верный спутник', emoji: '🐉' },
-    ],
-    roles: [],
-};
-
-const store = createStore(SHOP_FILE, defaultShop);
-
-function normalize() {
-    const shop = store.get();
-    let changed = false;
-    if (!Array.isArray(shop.items)) {
-        shop.items = [];
-        changed = true;
-    }
-    if (!Array.isArray(shop.roles)) {
-        shop.roles = [];
-        changed = true;
-    }
-    if (changed) store.markDirty();
-    return shop;
+function buildApi(guildId) {
+    const gid = String(guildId || settings.defaultGuildId || settings.guildId || getPrimaryGuildId()).trim();
+    if (cache.has(gid)) return cache.get(gid);
+    const legacy = (gid === getPrimaryGuildId());
+    const localRequire = (id) => {
+        if (id === '../utils/jsonStore') {
+            return {
+                createStore: (file, defaults) => createStore(
+                    legacy ? file : guildDataPath(gid, path.basename(file)),
+                    defaults
+                ),
+            };
+        }
+        return require(id);
+    };
+    const mod = { exports: {} };
+    const fn = new Function('require', 'module', 'exports', '__filename', '__dirname', SOURCE);
+    fn(localRequire, mod, mod.exports, __filename, __dirname);
+    const api = mod.exports;
+    api.guildId = gid;
+    cache.set(gid, api);
+    return api;
 }
 
-function getShop() {
-    return normalize();
-}
-
-function getItem(itemId) {
-    return normalize().items.find((item) => String(item.id) === String(itemId)) || null;
-}
-
-function getRole(roleId) {
-    return normalize().roles.find((role) => String(role.id) === String(roleId)) || null;
-}
-
-function addRole(role) {
-    const shop = normalize();
-    if (shop.roles.some((item) => String(item.id) === String(role.id))) return false;
-    shop.roles.push(role);
-    store.markDirty();
-    return true;
-}
-
-function updateRole(roleId, updates) {
-    const role = getRole(roleId);
-    if (!role) return null;
-    Object.assign(role, updates);
-    store.markDirty();
-    return role;
-}
-
-function removeRole(roleId) {
-    const shop = normalize();
-    const before = shop.roles.length;
-    shop.roles = shop.roles.filter((role) => String(role.id) !== String(roleId));
-    if (shop.roles.length !== before) store.markDirty();
-    return before !== shop.roles.length;
-}
-
-module.exports = {
-    getShop,
-    getItem,
-    getRole,
-    addRole,
-    updateRole,
-    removeRole,
-};
+const def = buildApi(settings.defaultGuildId || settings.guildId);
+def.forGuild = (guildId) => buildApi(guildId);
+module.exports = def;

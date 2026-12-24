@@ -25,7 +25,7 @@ module.exports = {
 
                 const admin = help.isAdmin(interaction.member, interaction.user.id);
                 const view = admin && interaction.values[0] === 'admin' ? 'admin' : 'player';
-                const prefix = help.getPrefix();
+                const prefix = help.getPrefix(interaction.guild?.id);
 
                 return interaction.update({
                     embeds: [help.buildEmbed(view, client, prefix, admin)],

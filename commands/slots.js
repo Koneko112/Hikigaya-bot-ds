@@ -1,5 +1,6 @@
 const { EmbedBuilder } = require('discord.js');
 const economyManager = require('../config/economyManager');
+function eco(message){ return message && message.guild ? economyManager.forGuild(message.guild.id) : economyManager; }
 const settings = require('../config/settings');
 
 const SYMBOLS = ['🍒', '🍋', '🍊', '🍇', '⭐', '💎'];
@@ -22,7 +23,7 @@ module.exports = {
         }
 
         // Ставка списывается сразу — выплата идёт уже как выигрыш.
-        if (!economyManager.trySpend(message.author.id, bet)) {
+        if (!eco(message).trySpend(message.author.id, bet)) {
             return message.reply('❌ Недостаточно монет для ставки!');
         }
 
@@ -36,9 +37,9 @@ module.exports = {
         }
 
         const winnings = Math.floor(bet * multiplier);
-        if (winnings > 0) economyManager.addBalance(message.author.id, winnings);
+        if (winnings > 0) eco(message).addBalance(message.author.id, winnings);
 
-        const balance = economyManager.getUserBalance(message.author.id);
+        const balance = eco(message).getUserBalance(message.author.id);
         const embed = new EmbedBuilder()
             .setColor(winnings > 0 ? 0xd8ffe9 : 0xff6b6b)
             .setTitle('🎰 Слот-машина')

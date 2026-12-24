@@ -1,6 +1,8 @@
 const { EmbedBuilder } = require('discord.js');
-const paidRoles = require('../config/paidRolesManager');
-const cosmeticRoles = require('../config/cosmeticRolesManager');
+const paidRolesManager = require('../config/paidRolesManager');
+const cosmeticRolesManager = require('../config/cosmeticRolesManager');
+function paid(message){ return (message && message.guild && paidRolesManager.forGuild) ? paidRolesManager.forGuild(message.guild.id) : paidRolesManager; }
+function cosmetics(message){ return (message && message.guild && cosmeticRolesManager.forGuild) ? cosmeticRolesManager.forGuild(message.guild.id) : cosmeticRolesManager; }
 
 function fmtDate(value) {
     const d = new Date(value);
@@ -15,22 +17,22 @@ module.exports = {
         const userId = message.author.id;
         const lines = [];
 
-        const adminPurchase = paidRoles.getPurchase(userId);
+        const adminPurchase = paid(message).getPurchase(userId);
         if (adminPurchase && new Date(adminPurchase.expiresAt).getTime() > Date.now()) {
-            const plan = paidRoles.getPlan(adminPurchase.planId);
+            const plan = paid(message).getPlan(adminPurchase.planId);
             const role = message.guild.roles.cache.get(adminPurchase.roleId);
             lines.push(`🛡️ **Админская роль:** ${role?.name || plan?.name || 'Роль'} — до **${fmtDate(adminPurchase.expiresAt)}**`);
         }
 
-        const personal = cosmeticRoles.getActivePersonal(userId);
+        const personal = cosmetics(message).getActivePersonal(userId);
         if (personal) {
             lines.push(`✨ **Личная роль:** ${personal.name} — до **${fmtDate(personal.expiresAt)}**`);
         }
 
-        const cosmetic = cosmeticRoles.getUserPurchases(userId)
+        const cosmetic = cosmetics(message).getUserPurchases(userId)
             .filter((p) => new Date(p.expiresAt).getTime() > Date.now());
         for (const purchase of cosmetic) {
-            const plan = cosmeticRoles.getPlan(purchase.planId);
+            const plan = cosmetics(message).getPlan(purchase.planId);
             lines.push(`${plan?.emoji || '🎭'} **${plan?.name || purchase.roleName || purchase.planId}** — до **${fmtDate(purchase.expiresAt)}**`);
         }
 

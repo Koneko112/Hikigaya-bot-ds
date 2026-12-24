@@ -17,10 +17,16 @@ function int(value, fallback) {
     return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+const guildIds = csv(process.env.GUILD_IDS);
+const defaultGuildId = process.env.GUILD_ID || guildIds[0] || '1208677626961727528';
+const allGuildIds = [...new Set([defaultGuildId, ...guildIds].filter(Boolean))];
+
 const settings = {
     // Discord
     token: process.env.TOKEN || process.env.DISCORD_TOKEN || '',
-    guildId: process.env.GUILD_ID || '1208677626961727528',
+    guildId: defaultGuildId,
+    guildIds: allGuildIds,
+    defaultGuildId,
     adminIds: csv(process.env.ADMIN_IDS).length
         ? csv(process.env.ADMIN_IDS)
         : ['629216255873908736', '1091889146265604117'],
@@ -58,5 +64,17 @@ const settings = {
 };
 
 settings.isAdmin = (userId) => settings.adminIds.includes(String(userId));
+settings.isAllowedGuild = (guildId) => {
+    const id = String(guildId || '');
+    if (!id) return false;
+    // Если GUILD_IDS не задан явно, разрешаем серверы из кэша бота / OAuth.
+    if (!csv(process.env.GUILD_IDS).length) return true;
+    return settings.guildIds.includes(id);
+};
+settings.resolveGuildId = (guildId) => {
+    const id = String(guildId || '');
+    if (id && settings.guildIds.includes(id)) return id;
+    return settings.defaultGuildId;
+};
 
 module.exports = settings;
