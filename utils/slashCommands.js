@@ -130,11 +130,13 @@ async function register(client) {
     if (!client.application) return;
 
     const body = buildBuilders().map((builder) => builder.toJSON());
-    const guild = client.guilds.cache.get(settings.guildId);
+    const guilds = Array.from(client.guilds.cache.values());
 
-    if (guild) {
-        await guild.commands.set(body);
-        console.log(`🧩 Слеш-команды зарегистрированы на сервере (${body.length})`);
+    if (guilds.length) {
+        for (const guild of guilds) {
+            await guild.commands.set(body);
+        }
+        console.log(`🧩 Слеш-команды зарегистрированы на ${guilds.length} серверах (${body.length})`);
     } else {
         await client.application.commands.set(body);
         console.log(`🧩 Слэш-команды зарегистрированы глобально (${body.length})`);

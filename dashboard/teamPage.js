@@ -3,7 +3,7 @@
  *
  * Вынесено из dashboard/routes.js. Зависимости передаются явно.
  */
-module.exports = function registerTeamRoutes({ router, dataPath, readJson, writeJson, settings, getCachedMembers, isSuperAdmin }) {
+module.exports = function registerTeamRoutes({ router, guildDataPath, readJson, writeJson, settings, getCachedMembers, isSuperAdmin }) {
     const TEAM_DEFAULTS = {
         developer: { icon:'💻', name:'Разработчик', description:'Создаёт и развивает бота и сайт.', discordRoleNames:['Разработчик','Developer','Dev'] },
         staff_admin: { icon:'🛡️', name:'Админ стафа', description:'Управляет стафом и помогает администрации.', discordRoleNames:['Админ стафа','Staff Admin','Admin Staff'] },
@@ -25,8 +25,8 @@ module.exports = function registerTeamRoutes({ router, dataPath, readJson, write
         return names.length ? names : [...(fallback || [])];
     }
 
-    function loadTeam() {
-        const teamFile = dataPath('team.json');
+    function loadTeam(guildId) {
+        const teamFile = guildDataPath(guildId, 'team.json');
         const teamData = readJson(teamFile, { roles: {} });
         if (!teamData.roles || typeof teamData.roles !== 'object') teamData.roles = {};
 
@@ -59,12 +59,13 @@ module.exports = function registerTeamRoutes({ router, dataPath, readJson, write
 
     // Страница команды публичная: ссылка на неё есть на главной для всех посетителей.
     router.get('/team', async (req, res) => {
-        const { teamData } = loadTeam();
+        const gid = String(req.gid || req.guildId || settings.defaultGuildId || settings.guildId);
+        const { teamData } = loadTeam(gid);
 
         const client = global.discordClient;
-        let guild = client?.guilds?.cache?.get(settings.guildId) || null;
-        if (!guild && client && settings.guildId) {
-            guild = await client.guilds.fetch(settings.guildId).catch(() => null);
+        let guild = client?.guilds?.cache?.get(gid) || null;
+        if (!guild && client && gid) {
+            guild = await client.guilds.fetch(gid).catch(() => null);
         }
         if (guild) {
             try { await guild.roles.fetch(); } catch {}
@@ -179,7 +180,7 @@ module.exports = function registerTeamRoutes({ router, dataPath, readJson, write
 
     // ====== АДМИНКА: МАППИНГ РОЛЕЙ КОМАНДЫ ======
     router.get('/admin/team', isSuperAdmin, (req, res) => {
-        const { teamData } = loadTeam();
+        const { teamData } = loadTeam(req.gid || req.guildId || settings.defaultGuildId);
         const order = ORDER.filter((key) => teamData.roles[key]);
         for (const key of Object.keys(teamData.roles)) {
             if (!order.includes(key)) order.push(key);
@@ -196,7 +197,7 @@ module.exports = function registerTeamRoutes({ router, dataPath, readJson, write
 
     router.post('/api/admin/team', isSuperAdmin, (req, res) => {
         try {
-            const { teamFile, teamData } = loadTeam();
+            const { teamFile, teamData } = loadTeam(req.gid || req.guildId || settings.defaultGuildId);
             const body = req.body || {};
 
             for (const key of ORDER) {

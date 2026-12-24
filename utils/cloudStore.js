@@ -86,15 +86,31 @@ async function ensureBuckets() {
     }
 }
 
-async function listBucket(bucket) {
+async function listBucket(bucket, prefix = '') {
     const response = await fetch(storageUrl(`/object/list/${bucket}`), {
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ prefix: '', limit: 1000, offset: 0 }),
+        body: JSON.stringify({ prefix, limit: 1000, offset: 0 }),
     });
     if (!response.ok) throw new Error(`list ${bucket} (${response.status})`);
     const items = await response.json();
     return Array.isArray(items) ? items : [];
+}
+
+/** Рекурсивно собрать ключи JSON-файлов во всех папках бакета. */
+async function listJsonKeys(bucket, prefix = '') {
+    const items = await listBucket(bucket, prefix);
+    const keys = [];
+    for (const item of items) {
+        const name = item && typeof item.name === 'string' ? item.name : '';
+        if (!name) continue;
+        if (item.type === 'folder' || (!item.metadata && !name.toLowerCase().endsWith('.json'))) {
+            keys.push(...await listJsonKeys(bucket, prefix + name + '/'));
+        } else if (name.toLowerCase().endsWith('.json')) {
+            keys.push(prefix + name);
+        }
+    }
+    return keys;
 }
 
 async function downloadObject(bucket, key) {
@@ -131,11 +147,30 @@ async function deleteObject(bucket, key) {
 }
 
 // ============= ДАННЫЕ: PULL / PUSH =============
+let activeDataDir = path.join(process.cwd(), 'data');
+
+/** Ключ файла в бакете: для data/guilds/<id>/... сохраняем вложенный путь. */
+function dataKey(file, dataDir) {
+    const base = dataDir || activeDataDir;
+    const rel = path.relative(base, file);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return path.basename(file);
+    return rel.split(path.sep).join('/');
+}
+
+function listJsonFiles(dir) {
+    let result = [];
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return result; }
+    for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) result = result.concat(listJsonFiles(full));
+        else if (entry.name.toLowerCase().endsWith('.json')) result.push(full);
+    }
+    return result;
+}
+
 async function pullData(dataDir) {
-    const items = await listBucket(DATA_BUCKET);
-    const names = items
-        .map((item) => item.name)
-        .filter((name) => typeof name === 'string' && name.toLowerCase().endsWith('.json'));
+    const names = await listJsonKeys(DATA_BUCKET);
 
     let pulled = 0;
     let failed = 0;
@@ -156,20 +191,16 @@ async function pullData(dataDir) {
 
 async function pushMissing(dataDir, remoteNames) {
     let pushed = 0;
-    let files = [];
-    try {
-        files = fs.readdirSync(dataDir).filter((name) => name.toLowerCase().endsWith('.json'));
-    } catch {
-        return 0;
-    }
-    for (const name of files) {
-        if (remoteNames.has(name)) continue;
+    const files = listJsonFiles(dataDir);
+    for (const full of files) {
+        const key = dataKey(full, dataDir);
+        if (remoteNames.has(key)) continue;
         try {
-            const buffer = fs.readFileSync(path.join(dataDir, name));
-            await uploadObject(DATA_BUCKET, name, buffer, 'application/json');
+            const buffer = fs.readFileSync(full);
+            await uploadObject(DATA_BUCKET, key, buffer, 'application/json');
             pushed += 1;
         } catch (error) {
-            console.warn(`[cloud] Не удалось загрузить ${name}:`, error.message);
+            console.warn(`[cloud] Не удалось загрузить ${key}:`, error.message);
         }
     }
     return pushed;
@@ -183,7 +214,7 @@ const chains = new Map(); // key -> Promise
 
 function schedulePush(file, { immediate = false } = {}) {
     if (!enabled || !ready) return;
-    const key = path.basename(file);
+    const key = dataKey(file);
     if (path.extname(key).toLowerCase() !== '.json') return;
 
     const existing = pendingTimers.get(key);
@@ -348,6 +379,7 @@ async function deleteSiteAsset(key) {
 
 // ============= ИНИЦИАЛИЗАЦИЯ =============
 async function init(dataDir) {
+    activeDataDir = dataDir || activeDataDir;
     if (!enabled) {
         console.log('☁️ Облако не настроено — данные и музыка хранятся локально.');
         return false;

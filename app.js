@@ -283,7 +283,13 @@ app.post('/api/guild/select', (req, res) => {
     }
     req.session.guildId = guildId;
     const back = String(req.get('referer') || '/dashboard');
-    const safeBack = back.startsWith('/') ? back : '/dashboard';
+    let safeBack = '/dashboard';
+    try {
+        const parsed = new URL(back, `${req.protocol}://${req.get('host') || 'localhost'}`);
+        if (parsed.origin === `${req.protocol}://${req.get('host') || 'localhost'}`) {
+            safeBack = parsed.pathname + parsed.search;
+        }
+    } catch {}
     req.session.save(() => {
         if ((req.headers.accept || '').includes('application/json') || req.xhr) {
             return res.json({ ok: true, guildId });

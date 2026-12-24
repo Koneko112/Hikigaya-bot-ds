@@ -1,4 +1,6 @@
 const configManager = require('../config/configManager');
+const economyManager = require('../config/economyManager');
+const contestManager = require('../config/contestManager');
 const settings = require('../config/settings');
 const profileCommand = require('../commands/profile');
 const automod = require('../utils/automod');
@@ -60,6 +62,7 @@ module.exports = {
 
         // Конкурс: код из видео владельца -> 1 000 000 монет (один раз на участника).
         try {
+            const contest = contestManager.forGuild ? contestManager.forGuild(message.guild.id) : contestManager;
             if (contest.isContestChannel(message.channel) && contest.matchesCode(message.content)) {
                 if (contest.hasWon(message.author.id)) {
                     await message.reply('Этот код уже был использован тобой. Награда начисляется один раз.').catch(() => {});
@@ -70,7 +73,8 @@ module.exports = {
                     channelId: message.channel.id,
                     messageId: message.id,
                 });
-                economyManager.addBalance(message.author.id, contest.getReward());
+                (economyManager.forGuild ? economyManager.forGuild(message.guild.id) : economyManager)
+                    .addBalance(message.author.id, contest.getReward());
                 await message.reply('🏆 Код верный! Ты получил **1 000 000** монет. Поздравляем с победой в конкурсе!').catch(() => {});
                 return;
             }

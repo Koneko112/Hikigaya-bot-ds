@@ -38,7 +38,7 @@ module.exports = function registerShopRoutes({ router, isAuthenticated, shopMana
             const { roleId } = req.body;
             const userId = req.user.id;
     
-            const roleData = shopManager.getRole(roleId);
+            const roleData = shop(req).getRole(roleId);
             if (!roleData) {
                 if ((req.headers.accept||'').includes('application/json')) return res.json({ success: false, error: 'Роль не найдена в магазине' });
                 return res.redirect('/shop?error=' + encodeURIComponent('Роль не найдена в магазине'));

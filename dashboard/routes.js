@@ -11,7 +11,7 @@ const warningsManager = require('../config/warningsManager');
 const automodManager = require('../config/automodManager');
 const { loadYoutube, saveYoutube } = require('../utils/youtubeRSS');
 const settings = require('../config/settings');
-const { dataPath, uploadPath, toStoredPath, resolveUploadPath } = require('../config/paths');
+const { dataPath, guildDataPath, uploadPath, toStoredPath, resolveUploadPath } = require('../config/paths');
 const { createStore } = require('../utils/jsonStore');
 const cloud = require('../utils/cloudStore');
 const siteSettings = require('../config/siteSettings');
@@ -811,7 +811,10 @@ router.get('/admin', isAdmin, (req, res) => {
     let recentEconomy = [];
     try {
         const audit = economyAuditStore.load();
-        recentEconomy = Array.isArray(audit.entries) ? audit.entries.slice(0, 5) : [];
+        const allEntries = Array.isArray(audit.entries) ? audit.entries : [];
+        recentEconomy = allEntries
+            .filter((e) => String(e.guildId || settings.defaultGuildId || settings.guildId) === String(req.gid))
+            .slice(0, 5);
     } catch {}
 
     res.render('admin/dashboard', {
@@ -1070,7 +1073,9 @@ router.get('/admin/logs', isAdmin, (req, res) => {
 });
 
 router.get('/warnings', isAdmin, (req, res) => {
-    const warnings = warningsManager.getAllWarnings();
+    const all = warningsManager.getAllWarnings();
+    const guilds = all && all.guilds ? all.guilds : {};
+    const warnings = { guilds: { [req.gid]: guilds[req.gid] || { users: {} } } };
     res.render('warnings', { user: req.user, warnings });
 });
 
@@ -1783,7 +1788,7 @@ router.post('/api/admin/remove-role-purchase', isSuperAdmin, async (req, res) =>
     }
 });
 // ====== СТРАНИЦА КОМАНДЫ ======
-require('./teamPage')({ router, dataPath, readJson, writeJson, settings, getCachedMembers, isSuperAdmin });
+require('./teamPage')({ router, guildDataPath, readJson, writeJson, settings, getCachedMembers, isSuperAdmin });
 
 router.get('/verify-page', (req, res) => {
     res.sendFile(path.join(__dirname, '..', 'verify-site', 'index.html'));
