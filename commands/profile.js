@@ -3,26 +3,38 @@ const economyManager = require('../config/economyManager');
 function eco(message){ return message && message.guild ? economyManager.forGuild(message.guild.id) : economyManager; }
 const shopManager = require('../config/shopManager');
 const { createStore } = require('../utils/jsonStore');
-const { dataPath } = require('../config/paths');
+const { dataPath, guildDataPath, getPrimaryGuildId } = require('../config/paths');
 
-const STATS_FILE = dataPath('messageStats.json');
+// Статистика сообщений/команд хранится отдельно для каждого сервера.
+const statsStores = new Map();
 
-// 2 секунды debounce: не пишем файл на каждое сообщение в чате.
-const statsStore = createStore(STATS_FILE, {}, { debounceMs: 2000 });
+function statsStore(guildId) {
+    const gid = String(guildId || getPrimaryGuildId());
+    if (!statsStores.has(gid)) {
+        const file = gid === getPrimaryGuildId()
+            ? dataPath('messageStats.json')
+            : guildDataPath(gid, 'messageStats.json');
+        // 2 секунды debounce: не пишем файл на каждое сообщение в чате.
+        statsStores.set(gid, createStore(file, {}, { debounceMs: 2000 }));
+    }
+    return statsStores.get(gid);
+}
 
-function getUserStats(userId) {
-    const stats = statsStore.get();
+function getUserStats(userId, guildId) {
+    const store = statsStore(guildId);
+    const stats = store.get();
     if (!stats[userId]) {
         stats[userId] = { messages: 0, voiceMinutes: 0, commands: 0 };
-        statsStore.markDirty();
+        store.markDirty();
     }
     return stats[userId];
 }
 
-function updateMessageCount(userId) {
-    const userStats = getUserStats(userId);
+function updateMessageCount(userId, guildId) {
+    const store = statsStore(guildId);
+    const userStats = getUserStats(userId, guildId);
     userStats.messages += 1;
-    statsStore.markDirty();
+    store.markDirty();
 }
 
 function buildProgressBar(percent) {
@@ -47,7 +59,7 @@ module.exports = {
 
         const userId = targetUser.id;
         const userData = eco(message).getUserData(userId);
-        const userStats = getUserStats(userId);
+        const userStats = getUserStats(userId, message.guild?.id);
         const inventory = eco(message).getInventory(userId);
 
         // Группируем одинаковые предметы.
@@ -112,9 +124,9 @@ module.exports = {
         await message.reply({ embeds: [embed] });
 
         // Счётчик команд — для автора, а не для цели.
-        const authorStats = getUserStats(message.author.id);
+        const authorStats = getUserStats(message.author.id, message.guild?.id);
         authorStats.commands = (authorStats.commands || 0) + 1;
-        statsStore.markDirty();
+        statsStore(message.guild?.id).markDirty();
     },
 };
 

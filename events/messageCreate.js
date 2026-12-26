@@ -38,7 +38,7 @@ module.exports = {
 
         // Счётчик сообщений (запись батчится, чтобы не писать файл на каждое сообщение).
         try {
-            profileCommand.updateMessageCount(message.author.id);
+            profileCommand.updateMessageCount(message.author.id, message.guild.id);
         } catch (error) {
             console.error('Ошибка обновления статистики:', error.message);
         }

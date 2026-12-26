@@ -40,6 +40,26 @@
                 <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Канал логов сайта (вход, просмотры, действия в админке)</label>
                 <input type="text" name="siteLogChannelId" value="<%= config.siteLogChannelId || '' %>" placeholder="ID канала или пусто" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
 
+                <h3 style="margin: 26px 0 6px; font-size: 1.05rem;">🛡 Верификация</h3>
+                <p style="color: #8b8b96; margin: 0 0 14px; font-size: 0.86rem; line-height: 1.5;">
+                    Настройки сохраняются отдельно для выбранного сервера. Если канал не указан, бот ищет текстовый канал с названием «верификация».
+                </p>
+
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Канал верификации (ID или пусто для автопоиска)</label>
+                <input type="text" name="verifyChannelId" value="<%= config.verifyChannelId || '' %>" placeholder="ID канала или пусто" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
+
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Название роли «Неверифицированный»</label>
+                <input type="text" name="unverifiedRoleName" value="<%= config.unverifiedRoleName || '' %>" placeholder="Неверифицированный" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
+
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Роль саппорта (ID)</label>
+                <input type="text" name="supportRoleId" value="<%= config.supportRoleId || '' %>" placeholder="ID роли или пусто" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
+
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Роль «Друг стримера» (ID)</label>
+                <input type="text" name="friendRoleId" value="<%= config.friendRoleId || '' %>" placeholder="ID роли или пусто" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
+
+                <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Роли подписчика (ID через запятую)</label>
+                <input type="text" name="subscriberRoleIds" value="<%= (config.subscriberRoleIds || []).join(', ') %>" placeholder="ID через запятую" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
+
                 <button type="submit" style="background: linear-gradient(180deg, #ffffff, #c9c9d4); color: #09090b; border: none; padding: 10px 24px; border-radius: 8px; cursor: pointer;">💾 Сохранить</button>
             </form>
         </div>

@@ -220,7 +220,21 @@ function isPanelAdmin(userId) {
 function getAvailableGuilds(req) {
     const client = global.discordClient;
     const cached = client && client.guilds ? Array.from(client.guilds.cache.values()) : [];
-    let guilds = cached.map((g) => ({ id: String(g.id), name: g.name, icon: typeof g.iconURL === 'function' ? g.iconURL({ size: 64, extension: 'png' }) : '' }));
+    const byId = new Map();
+    for (const g of cached) {
+        byId.set(String(g.id), {
+            id: String(g.id),
+            name: g.name,
+            icon: typeof g.iconURL === 'function' ? g.iconURL({ size: 64, extension: 'png' }) : '',
+        });
+    }
+    // Даже если шлюз Discord временно переподключается, разрешённые серверы
+    // остаются доступными для переключения (например, при GUILD_IDS).
+    for (const id of settings.guildIds || []) {
+        const key = String(id);
+        if (!byId.has(key)) byId.set(key, { id: key, name: `Сервер ${key.slice(-4)}`, icon: '' });
+    }
+    let guilds = Array.from(byId.values());
 
     if (!guilds.length) {
         guilds = [{ id: String(settings.defaultGuildId), name: 'Основной сервер', icon: '' }];

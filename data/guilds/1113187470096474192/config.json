@@ -1,0 +1,19 @@
+{
+  "prefix": "!",
+  "welcomeMessage": "Добро пожаловать на сервер, {user}!",
+  "autoRoleId": null,
+  "logChannelId": null,
+  "voiceLogChannelId": null,
+  "verifyLogChannelId": null,
+  "siteLogChannelId": null,
+  "verifyChannelId": null,
+  "unverifiedRoleName": "Неверифицированный",
+  "supportRoleId": null,
+  "friendRoleId": "1223074632085536861",
+  "subscriberRoleIds": [],
+  "economy": {
+    "dailyAmount": 100,
+    "workMin": 10,
+    "workMax": 50
+  }
+}

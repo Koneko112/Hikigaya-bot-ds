@@ -86,8 +86,12 @@ function maskIp(ip) {
     return 'Неизвестно';
 }
 
-function guild() {
-    return global.discordClient?.guilds.cache.get(settings.guildId) || null;
+function guild(req) {
+    const activeId = req?.guildId || req?.session?.guildId;
+    const client = global.discordClient;
+    return (activeId && client?.guilds?.cache?.get(String(activeId)))
+        || client?.guilds?.cache?.get(settings.guildId)
+        || null;
 }
 
 function userLabel(user) {
@@ -107,9 +111,9 @@ function pageOf(req) {
     return page.length > 180 ? `${page.slice(0, 177)}...` : page;
 }
 
-function send(payload) {
+function send(payload, req) {
     try {
-        return sendLog(guild(), 'site', payload);
+        return sendLog(guild(req), 'site', payload);
     } catch (error) {
         console.error('Не удалось записать лог сайта:', error.message);
         return Promise.resolve(false);
@@ -126,7 +130,7 @@ function logLogin(req) {
             { name: 'Способ', value: 'Discord OAuth', inline: true },
             { name: 'IP', value: ipOf(req), inline: true },
         ],
-    });
+    }, req);
 }
 
 function logLogout(req) {
@@ -138,7 +142,7 @@ function logLogout(req) {
             { name: 'Пользователь', value: userLabel(req.user), inline: false },
             { name: 'IP', value: ipOf(req), inline: true },
         ],
-    });
+    }, req);
 }
 
 function adminArea(path) {
@@ -178,9 +182,10 @@ function trackPageView(req) {
     if (req.method !== 'GET' || !req.accepts('html')) return;
     if (SKIP_PREFIXES.some((prefix) => req.path.startsWith(prefix))) return;
 
+    const scope = String(req.guildId || req.session?.guildId || settings.defaultGuildId);
     const area = adminArea(req.path);
     if (area) {
-        if (!once(`admin:${req.user.id}:${req.path}`, ADMIN_TTL)) return;
+        if (!once(`admin:${scope}:${req.user.id}:${req.path}`, ADMIN_TTL)) return;
         send({
             title: `${area} на сайте`,
             color: COLORS.silver,
@@ -189,11 +194,11 @@ function trackPageView(req) {
                 { name: 'Страница', value: `\`${pageOf(req)}\``, inline: true },
                 { name: 'IP', value: ipOf(req), inline: true },
             ],
-        });
+        }, req);
         return;
     }
 
-    if (!once(`visit:${req.user.id}:${req.path}`, PAGE_TTL)) return;
+    if (!once(`visit:${scope}:${req.user.id}:${req.path}`, PAGE_TTL)) return;
     send({
         title: '🌐 Зашёл на сайт',
         color: COLORS.base,
@@ -202,7 +207,7 @@ function trackPageView(req) {
             { name: 'Страница', value: `\`${pageOf(req)}\``, inline: true },
             { name: 'IP', value: ipOf(req), inline: true },
         ],
-    });
+    }, req);
 }
 
 function trackAdminAction(req, res) {
@@ -229,7 +234,7 @@ function trackAdminAction(req, res) {
             title: ok ? `⚙️ Действие ${actionArea}` : `⚠️ Неудачное действие ${actionArea}`,
             color: ok ? COLORS.silver : COLORS.danger,
             fields,
-        });
+        }, req);
     });
 }
 

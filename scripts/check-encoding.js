@@ -1,6 +1,7 @@
 /**
  * Encoding/mojibake guard for source files.
- * Catches common broken-decoding signs: U+FFFD and long question-mark runs.
+ * Catches common broken-decoding signs: U+FFFD, long question-mark runs,
+ * and UTF-8 text mis-decoded as CP866/CP1251 (Cyrillic turned into box-drawing glyphs).
  */
 const fs = require('fs');
 const path = require('path');
@@ -25,6 +26,8 @@ function collect(dir, files = []) {
 const files = collect(root);
 const problems = [];
 const badRun = '?'.repeat(5);
+// UTF-8 bytes read as CP866/CP1251 and re-encoded as UTF-8 produce these signatures.
+const mojibake = /(\u0401\u042F[\u0401\u042F\u2568-\u256F]|\u2568[\u2560-\u256F\u0430-\u044F\u0410-\u042F]|\u0442\u041F[\u2502\u2514]|\u0442\u042D[\u0414\u044F]|\u00E2\u20AC|\u00C3[\u00A9\u00AE])/;
 
 for (const file of files) {
   const rel = path.relative(root, file).replace(/\\/g, '/');
@@ -34,6 +37,12 @@ for (const file of files) {
 
   if (text.indexOf(String.fromCharCode(0xFFFD)) !== -1) {
     problems.push({ file: rel, reason: 'replacement char U+FFFD (broken decode)' });
+    continue;
+  }
+  const mojibakeMatch = text.match(mojibake);
+  if (mojibakeMatch) {
+    const lineNo = text.slice(0, mojibakeMatch.index).split(/\r?\n/).length;
+    problems.push({ file: rel, reason: 'CP866/CP1251 mojibake (line ' + lineNo + ')', snippet: mojibakeMatch[0] });
     continue;
   }
   const idx = text.indexOf(badRun);

@@ -16,13 +16,13 @@ module.exports = {
   name: 'status',
   aliases: ['uptime', '\u0430\u043F\u0442\u0430\u0439\u043C', '\u0441\u0442\u0430\u0442\u0443\u0441'],
   description: '\u0421\u0442\u0430\u0442\u0443\u0441 \u0431\u043E\u0442\u0430: \u0430\u043F\u0442\u0430\u0439\u043C, \u043F\u0438\u043D\u0433, \u043F\u0430\u043C\u044F\u0442\u044C',
-  async execute(message, client) {
+  async execute(message, args, client) {
     const mem = process.memoryUsage();
     const rssMb = (mem.rss / 1024 / 1024).toFixed(1);
     const heapMb = (mem.heapUsed / 1024 / 1024).toFixed(1);
     const guilds = client.guilds?.cache?.size ?? 0;
     const users = client.guilds?.cache?.reduce((acc, g) => acc + (g.memberCount || 0), 0) ?? 0;
-    const ws = Math.round(client.ws.ping);
+    const ws = Math.round(client?.ws?.ping || 0);
 
     const embed = new EmbedBuilder()
       .setColor(0xe8e8f0)

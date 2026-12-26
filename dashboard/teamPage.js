@@ -138,9 +138,16 @@ module.exports = function registerTeamRoutes({ router, guildDataPath, readJson, 
             };
 
             if (allowAuto && wanted.size > 0 && guild) {
-                const discordRoles = guild.roles.cache.filter((r) => matchesWanted(r.name));
-                for (const role of discordRoles.values()) {
-                    for (const gm of role.members.values()) {
+                const discordRoles = (guild.roles.cache.filter
+                    ? guild.roles.cache.filter((r) => matchesWanted(r.name))
+                    : Array.from(guild.roles.cache.values()).filter((r) => matchesWanted(r.name)));
+                for (const role of (Array.isArray(discordRoles) ? discordRoles : Array.from(discordRoles.values()))) {
+                    const roleMembers = role.members?.cache
+                        || (typeof role.members?.values === 'function' ? role.members : null);
+                    const list = roleMembers
+                        ? (Array.isArray(roleMembers) ? roleMembers : Array.from(roleMembers.values()))
+                        : members.filter((m) => String(m.roles || '').split(',').map((s) => s.trim()).includes(role.name));
+                    for (const gm of list) {
                         const id = String(gm.id);
                         if (usedIds.has(id) || gm.user?.bot) continue;
                         // Не дублируем владельца/админа стафа в других секциях, если они уже выставлены выше

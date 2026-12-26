@@ -1,4 +1,4 @@
-﻿const { EmbedBuilder } = require('discord.js');
+const { EmbedBuilder } = require('discord.js');
 const economyManager = require('../config/economyManager');
 function eco(message){ return (message && message.guild && economyManager.forGuild) ? economyManager.forGuild(message.guild.id) : economyManager; }
 const configManager = require('../config/configManager');
@@ -8,25 +8,25 @@ function winterFor(message){ return (message && message.guild && winterManager.f
 const WORK_COOLDOWN = 10 * 60 * 1000;
 
 const workMessages = [
-    'ЁЯзСтАНЁЯТ╗ ╨в╤Л ╨┐╨╛╨┤╤А╨░╨▒╨╛╤В╨░╨╗ ╨┐╤А╨╛╨│╤А╨░╨╝╨╝╨╕╤Б╤В╨╛╨╝',
-    'ЁЯНФ ╨в╤Л ╨┐╨╛╨╢╨░╤А╨╕╨╗ ╨▒╤Г╤А╨│╨╡╤А╤Л',
-    'ЁЯОи ╨в╤Л ╨╜╨░╤А╨╕╤Б╨╛╨▓╨░╨╗ ╨║╨░╤А╤В╨╕╨╜╤Г',
-    'ЁЯЪХ ╨в╤Л ╨┐╨╛╨┤╨▓╤С╨╖ ╨┐╨░╤Б╤Б╨░╨╢╨╕╤А╨░',
-    'ЁЯОд ╨в╤Л ╨▓╤Л╤Б╤В╤Г╨┐╨╕╨╗ ╨╜╨░ ╤Б╤Ж╨╡╨╜╨╡',
-    'ЁЯУж ╨в╤Л ╤А╨░╨╖╨│╤А╤Г╨╖╨╕╨╗ ╨║╨╛╤А╨╛╨▒╨║╨╕',
-    'ЁЯРХ ╨в╤Л ╨▓╤Л╨│╤Г╨╗╤П╨╗ ╤Б╨╛╨▒╨░╨║╤Г ╤Б╨╛╤Б╨╡╨┤╨░',
-    'ЁЯз╣ ╨в╤Л ╤Г╨▒╤А╨░╨╗ ╨┤╨▓╨╛╤А',
+    '🧑‍💻 Ты подработал программистом',
+    '🍔 Ты пожарил бургеры',
+    '🎨 Ты нарисовал картину',
+    '🚕 Ты подвёз пассажира',
+    '🎤 Ты выступил на сцене',
+    '📦 Ты разгрузил коробки',
+    '🐕 Ты выгулял собаку соседа',
+    '🧹 Ты убрал двор',
 ];
 
 function formatMs(ms) {
     const minutes = Math.ceil(ms / 60_000);
-    return `${minutes} ╨╝╨╕╨╜`;
+    return `${minutes} мин`;
 }
 
 module.exports = {
     name: 'work',
-    aliases: ['╤А╨░╨▒╨╛╤В╨░', '╤А╨░╨▒╨╛╤В╨░╤В╤М'],
-    description: '╨Ч╨░╤А╨░╨▒╨╛╤В╨░╤В╤М ╨╝╨╛╨╜╨╡╤В╤Л (╤А╨░╨╖ ╨▓ 10 ╨╝╨╕╨╜╤Г╤В)',
+    aliases: ['работа', 'работать'],
+    description: 'Заработать монеты (раз в 10 минут)',
     async execute(message) {
         const config = (configManager.forGuild ? configManager.forGuild(message.guild.id) : configManager).getConfig();
         const min = Number(config.economy?.workMin) || 50;
@@ -43,16 +43,16 @@ module.exports = {
         }
 
         if (!result.ok) {
-            return message.reply(`тП│ ╨в╤Л ╤Г╨╢╨╡ ╤А╨░╨▒╨╛╤В╨░╨╗! ╨Ю╤В╨┤╨╛╤Е╨╜╨╕ ╨╡╤Й╤С **${formatMs(result.msLeft)}**.`);
+            return message.reply(`⏳ Ты уже работал! Отдохни ещё **${formatMs(result.msLeft)}**.`);
         }
 
         const embed = new EmbedBuilder()
             .setColor(0xc9c9d4)
-            .setTitle('ЁЯТ╝ ╨а╨░╨▒╨╛╤В╨░ ╨▓╤Л╨┐╨╛╨╗╨╜╨╡╨╜╨░')
+            .setTitle('💼 Работа выполнена')
             .setDescription(`${workMessages[Math.floor(Math.random() * workMessages.length)]}.\n\n` +
-                `ЁЯТ░ ╨Ч╨░╤А╨░╨▒╨╛╤В╨░╨╜╨╛: **+${result.amount}** ╨╝╨╛╨╜╨╡╤В\n` +
-                `ЁЯСЫ ╨С╨░╨╗╨░╨╜╤Б: **${result.balance}** ╨╝╨╛╨╜╨╡╤В`)
-            .setFooter({ text: '╨б╨╗╨╡╨┤╤Г╤О╤Й╨░╤П ╤А╨░╨▒╨╛╤В╨░ ╤З╨╡╤А╨╡╨╖ 10 ╨╝╨╕╨╜╤Г╤В ┬╖ тЭДя╕П ╨Ч╨╕╨╝╨╜╨╕╨╣ ╨║╨▓╨╡╤Б╤В: !nw' });
+                `💰 Заработано: **+${result.amount}** монет\n` +
+                `👛 Баланс: **${result.balance}** монет`)
+            .setFooter({ text: 'Следующая работа через 10 минут · ❄️ Зимний квест: !nw' });
 
         await message.reply({ embeds: [embed] });
     },

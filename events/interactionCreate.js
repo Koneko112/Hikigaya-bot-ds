@@ -1,11 +1,17 @@
 const { MessageFlags } = require('discord.js');
-const settings = require('../config/settings');
+const verification = require('../config/verification');
 const slash = require('../utils/slashCommands');
 const music = require('../utils/musicManager');
 const { logVerification } = require('../utils/modlog');
 
 function ephemeralReply(interaction, content) {
     return interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
+}
+
+function hasGuildPermission(guild, permission, bit) {
+    const perms = guild?.members?.me?.permissions;
+    if (!perms || typeof perms.has !== 'function') return null;
+    return Boolean(perms.has(permission) || perms.has(bit));
 }
 
 module.exports = {
@@ -84,9 +90,8 @@ module.exports = {
             if (interaction.customId.startsWith('verify_')) {
                 if (!interaction.member) return;
 
-                const supportRole = interaction.guild.roles.cache.get(settings.supportRoleId);
-                const isSupport = supportRole && interaction.member.roles.cache.has(supportRole.id);
-                if (!isSupport && !settings.isAdmin(interaction.user.id)) {
+                const vcfg = verification.verificationConfig(interaction.guild.id);
+                if (!verification.isVerifier(interaction.guild, interaction.member, interaction.user.id, vcfg)) {
                     return ephemeralReply(interaction, '❌ Только саппорт может верифицировать пользователей!');
                 }
 
@@ -100,20 +105,24 @@ module.exports = {
                     return ephemeralReply(interaction, '❌ Пользователь не найден на сервере');
                 }
 
-                let roleIds = [];
-                let roleNames = [];
+                let rolesToGrant = [];
                 let messageText = '';
 
-                if (action === 'friend') {
-                    roleIds = [settings.friendRoleId];
-                    roleNames = ['Друг стримера'];
-                    messageText = `${member} получил роль **Друг стримера**! 🎉`;
-                } else if (action === 'subscriber') {
-                    roleIds = settings.subscriberRoleIds;
-                    roleNames = ['Подписчик'];
-                    messageText = `${member} получил роли подписчика! 📺`;
+                if (action === 'friend' || action === 'subscriber') {
+                    rolesToGrant = verification.rolesForAction(interaction.guild, action, vcfg);
+                    if (!rolesToGrant.length) {
+                        return ephemeralReply(interaction, '❌ Роли для верификации не найдены на этом сервере. Настрой их в админке.');
+                    }
+                    const names = rolesToGrant.map((r) => r.name).join(', ');
+                    messageText = `${member} получил роль(и) **${names}**! 🎉`;
                 } else if (action === 'kick') {
-                    await member.kick('Отказ в верификации').catch(() => {});
+                    if (hasGuildPermission(interaction.guild, 'KickMembers', 2n) === false) {
+                        return ephemeralReply(interaction, '❌ У бота нет прав «Исключать участников». Выдай их в настройках роли бота на этом сервере.');
+                    }
+                    const kicked = await member.kick('Отказ в верификации').then(() => true, () => false);
+                    if (!kicked) {
+                        return ephemeralReply(interaction, '❌ Не удалось исключить участника. Проверь права бота и позицию его роли.');
+                    }
                     await logVerification(interaction.guild, {
                         title: '⛔ Отказ в верификации',
                         fields: [
@@ -132,13 +141,29 @@ module.exports = {
                     return ephemeralReply(interaction, '❌ Неизвестное действие');
                 }
 
-                const tempRole = interaction.guild.roles.cache.find((role) => role.name === settings.unverifiedRoleName);
-                if (tempRole) await member.roles.remove(tempRole).catch(() => {});
-
-                for (const roleId of roleIds) {
-                    const role = interaction.guild.roles.cache.get(roleId);
-                    if (role) await member.roles.add(role).catch(() => {});
+                if (hasGuildPermission(interaction.guild, 'ManageRoles', 1n << 28n) === false) {
+                    return ephemeralReply(interaction, '❌ У бота нет прав «Управлять ролями». Выдай их в настройках роли бота на этом сервере и поставь её выше выдаваемых ролей.');
                 }
+
+                const tempRole = verification.findUnverifiedRole(interaction.guild, vcfg);
+                if (tempRole && tempRole.id !== interaction.guild.id) {
+                    await member.roles.remove(tempRole).catch(() => {});
+                }
+
+                const granted = [];
+                for (const role of rolesToGrant) {
+                    const ok = await member.roles.add(role).then(() => true, (error) => {
+                        console.error(`[verify] Не удалось выдать роль ${role.name}: ${error.message}`);
+                        return false;
+                    });
+                    if (ok) granted.push(role);
+                }
+                if (!granted.length) {
+                    return ephemeralReply(interaction, '❌ Не удалось выдать роли. Проверь права бота «Управлять ролями» и позицию его роли выше выдаваемых.');
+                }
+                rolesToGrant = granted;
+                const names = rolesToGrant.map((r) => r.name).join(', ');
+                messageText = `${member} получил роль(и) **${names}**! 🎉`;
 
                 await interaction.update({
                     content: `✅ ${messageText}`,
@@ -151,12 +176,12 @@ module.exports = {
                     fields: [
                         { name: 'Участник', value: `${member} \`${member.user.tag}\` (${member.id})`, inline: false },
                         { name: 'Кто провёл', value: `${interaction.user} \`${interaction.user.tag}\` (${interaction.user.id})`, inline: false },
-                        { name: 'Выдано', value: roleNames.join(', ') || '—', inline: true },
+                        { name: 'Выдано', value: rolesToGrant.map((r) => r.name).join(', ') || '—', inline: true },
                         { name: 'Источник', value: 'Кнопка в канале верификации', inline: true },
                     ],
                 });
 
-                member.send(`✅ Ты получил роль(и): **${roleNames.join(', ')}**! Добро пожаловать! 🎉`)
+                member.send(`✅ Ты получил роль(и): **${rolesToGrant.map((r) => r.name).join(', ')}**! Добро пожаловать! 🎉`)
                     .catch(() => console.log(`Не удалось отправить сообщение ${member.user.tag}`));
 
                 return;

@@ -172,13 +172,12 @@ async function getCachedMembers(guildId) {
             }));
 
         if (members.length > 0) {
-            membersCache.data = members;
-            membersCache.timestamp = now;
+            membersCacheMap.set(gid, { data: members, timestamp: now, ttl: cached?.ttl || 60000 });
         }
-        return members.length > 0 ? members : (membersCache.data || []);
+        return members.length > 0 ? members : (cached?.data || []);
     } catch (error) {
         console.error('Ошибка загрузки участников:', error);
-        return membersCache.data || [];
+        return cached?.data || [];
     }
 }
 
@@ -513,12 +512,12 @@ async function buildMembersDirectory(guildId) {
 }
 
 /** Всё, что нужно странице профиля, для любого пользователя. */
-async function buildProfileView(userId, options = {}) {
+async function buildProfileView(req, userId, options = {}) {
     const isSelf = Boolean(options.isSelf);
     const previousProfile = siteSettings.getProfile(userId);
     const profile = isSelf ? siteSettings.touchProfile(userId) : previousProfile;
-    const overview = await getProfileOverview(userId, (req.guildId || settings.defaultGuildId || settings.guildId));
-    const userStats = require('../commands/profile').getUserStats(userId);
+    const overview = await getProfileOverview(userId, (req.gid || req.guildId || settings.defaultGuildId || settings.guildId));
+    const userStats = require('../commands/profile').getUserStats(userId, req.gid);
     const userInventory = req.eco.getInventory(userId);
     const userData = req.eco.getUserData(userId);
 
@@ -617,7 +616,7 @@ router.get('/dashboard', isAuthenticated, (req, res) => {
     const canAdmin = settings.isAdmin(req.user.id)
         || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(req.user.id, permission));
     const balance = req.eco.getUserBalance(req.user.id) || 0;
-    const userStats = require('../commands/profile').getUserStats(req.user.id);
+    const userStats = require('../commands/profile').getUserStats(req.user.id, req.gid);
     const totalBalance = users.reduce((sum, entry) => sum + Number(entry.balance || 0), 0);
     const guild = global.discordClient?.guilds.cache.get((req.guildId || settings.defaultGuildId || settings.guildId));
 
@@ -640,7 +639,7 @@ router.get('/dashboard', isAuthenticated, (req, res) => {
 router.get('/profile', isAuthenticated, async (req, res) => {
     try {
         const userId = String(req.user.id);
-        const view = await buildProfileView(userId, { isSelf: true });
+        const view = await buildProfileView(req, userId, { isSelf: true });
         const canAdmin = view.overview.isDeveloper
             || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(userId, permission));
         const rolesData = loadSiteRoles();
@@ -703,7 +702,7 @@ router.get('/members/:userId', isAuthenticated, async (req, res) => {
     }
 
     try {
-        const view = await buildProfileView(userId, { isSelf: false });
+        const view = await buildProfileView(req, userId, { isSelf: false });
         const canAdmin = settings.isAdmin(req.user.id)
             || ['mute', 'ban', 'roles', 'admin'].some((permission) => hasPermission(req.user.id, permission));
         const canManageProfile = settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'admin');
@@ -949,7 +948,7 @@ router.post('/api/config', isSuperAdmin, (req, res) => {
     }
 
     const channelIds = {};
-    for (const key of ['logChannelId', 'voiceLogChannelId', 'verifyLogChannelId', 'siteLogChannelId']) {
+    for (const key of ['logChannelId', 'voiceLogChannelId', 'verifyLogChannelId', 'siteLogChannelId', 'verifyChannelId']) {
         const raw = String(req.body[key] || '').trim();
         if (!raw) {
             channelIds[key] = null;
@@ -963,10 +962,40 @@ router.post('/api/config', isSuperAdmin, (req, res) => {
         channelIds[key] = match[1];
     }
 
+    const roleIds = {};
+    for (const key of ['supportRoleId', 'friendRoleId']) {
+        const raw = String(req.body[key] || '').trim();
+        if (!raw) {
+            roleIds[key] = null;
+            continue;
+        }
+        const match = raw.match(/^<@&(\d{17,20})>$/) || raw.match(/^(\d{17,20})$/);
+        if (!match) {
+            return res.status(400).send('ID роли должен состоять из 17–20 цифр');
+        }
+        roleIds[key] = match[1];
+    }
+
+    const subscriberRoleIds = String(req.body.subscriberRoleIds || '')
+        .split(',')
+        .map((s) => s.trim().match(/^<@&(\d{17,20})>$/)?.[1] || s.trim().match(/^(\d{17,20})$/)?.[1] || (s.trim() ? '' : null))
+        .filter(Boolean);
+    if (String(req.body.subscriberRoleIds || '').trim() && !subscriberRoleIds.length) {
+        return res.status(400).send('ID ролей подписчика должны состоять из 17–20 цифр');
+    }
+
+    const unverifiedRoleName = String(req.body.unverifiedRoleName || '').trim();
+    if (unverifiedRoleName.length > 64) {
+        return res.status(400).send('Название роли слишком длинное');
+    }
+
     req.cfg.updateConfig({
         prefix,
         welcomeMessage,
         ...channelIds,
+        ...roleIds,
+        subscriberRoleIds,
+        unverifiedRoleName: unverifiedRoleName || null,
         economy: { dailyAmount },
     });
 
@@ -1542,36 +1571,40 @@ router.post('/api/admin/set-role', isAdmin, async (req, res) => {
     }
 });
 // ============= ПОИСК ПОЛЬЗОВАТЕЛЕЙ (с кешем) =============
-let usersCache = {
-    data: null,
-    timestamp: 0,
-    ttl: 60000 // 1 минута
-};
+const usersCacheByGuild = new Map(); // guildId -> { data, timestamp, ttl }
+const USERS_CACHE_TTL = 60000; // 1 минута
 
 router.get('/api/users/search', isAdmin, async (req, res) => {
     const query = req.query.q?.toLowerCase() || '';
-    
+
     try {
-        const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
+        const guildId = String(req.guildId || settings.defaultGuildId || settings.guildId);
         const guild = global.discordClient?.guilds.cache.get(guildId);
         if (!guild) return res.json({ users: [] });
-        
-        // Используем кеш, чтобы не дёргать Discord каждый раз
+
+        // Кеш раздельный для каждого сервера, чтобы поиск не смешивал участников.
         const now = Date.now();
-        if (!usersCache.data || (now - usersCache.timestamp) > usersCache.ttl) {
+        let cache = usersCacheByGuild.get(guildId);
+        if (!cache || (now - cache.timestamp) > USERS_CACHE_TTL) {
             await guild.members.fetch();
-            usersCache.data = guild.members.cache.map(m => ({
-                id: m.id,
-                username: m.user.username,
-                avatar: m.user.displayAvatarURL()
-            }));
-            usersCache.timestamp = now;
+            cache = {
+                data: guild.members.cache.map((m) => ({
+                    id: m.id,
+                    username: m.user.username,
+                    globalName: m.user.globalName || m.displayName || m.user.username,
+                    avatar: m.user.displayAvatarURL({ size: 64, extension: 'png' }),
+                })),
+                timestamp: now,
+            };
+            usersCacheByGuild.set(guildId, cache);
         }
-        
-        const members = usersCache.data
-            .filter(m => m.username.toLowerCase().includes(query) || m.id.includes(query))
+
+        const members = cache.data
+            .filter((m) => String(m.username).toLowerCase().includes(query)
+                || String(m.globalName).toLowerCase().includes(query)
+                || String(m.id).includes(query))
             .slice(0, 20);
-        
+
         res.json({ users: members });
     } catch (error) {
         console.error('Ошибка поиска:', error);
@@ -1592,17 +1625,24 @@ router.get('/moderation', async (req, res) => {
     try {
         const guildId = (req.guildId || settings.defaultGuildId || settings.guildId);
         const guild = global.discordClient?.guilds.cache.get(guildId);
-        if (!guild) {
-            return res.status(404).send('Сервер не найден');
+        let members = [];
+        if (guild) {
+            try { await guild.members.fetch(); } catch (_) {}
+            members = guild.members.cache.map((m) => ({
+                id: m.id,
+                username: m.user?.globalName || m.user?.username || m.displayName || `User ${m.id}`,
+                avatar: m.user?.displayAvatarURL({ size: 64, extension: 'png' }) || 'https://cdn.discordapp.com/embed/avatars/0.png',
+                joinedAt: m.joinedAt,
+            }));
         }
-        
-        await guild.members.fetch();
-        const members = guild.members.cache.map(m => ({
-            id: m.id,
-            username: m.user.username,
-            avatar: m.user.displayAvatarURL(),
-            joinedAt: m.joinedAt
-        }));
+        if (!members.length) {
+            members = (await getCachedMembers(guildId).catch(() => [])).map((m) => ({
+                id: m.id,
+                username: m.name || m.username || m.displayName || `User ${m.id}`,
+                avatar: m.avatar || 'https://cdn.discordapp.com/embed/avatars/0.png',
+                joinedAt: null,
+            }));
+        }
         
         res.render('moderation', { 
             user: req.user, 
@@ -1818,16 +1858,23 @@ setInterval(() => {
     }
 }, 60_000).unref();
 
-router.post('/api/verify-agree', isAuthenticated, async (req, res) => {
+router.post('/api/verify-agree', (req, res, next) => {
+    if (!req.isAuthenticated()) {
+        return res.status(401).json({ success: false, error: 'Сначала войди через Discord' });
+    }
+    next();
+}, async (req, res) => {
     try {
         const userId = req.user.id;
         const username = req.user.username;
+        const gid = String(req.gid || req.guildId || settings.defaultGuildId || settings.guildId);
+        const cooldownKey = `${gid}:${userId}`;
 
-        const lastSent = verifyCooldowns.get(userId) || 0;
+        const lastSent = verifyCooldowns.get(cooldownKey) || 0;
         if (Date.now() < lastSent) {
             return res.json({ success: true, message: 'Согласие уже принято.' });
         }
-        verifyCooldowns.set(userId, Date.now() + 10 * 60 * 1000);
+        verifyCooldowns.set(cooldownKey, Date.now() + 10 * 60 * 1000);
 
         const ip = maskIp(req.ip || req.socket?.remoteAddress);
 
@@ -1853,6 +1900,7 @@ router.post('/api/verify-agree', isAuthenticated, async (req, res) => {
                 { name: '🌐 IP', value: ip, inline: true },
                 { name: '📅 Дата', value: formattedDate, inline: true },
                 { name: 'Источник', value: 'Сайт /verify-page', inline: true },
+                { name: 'Сервер', value: `\`${gid}\``, inline: true },
             ],
         });
 

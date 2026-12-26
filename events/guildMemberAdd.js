@@ -1,6 +1,6 @@
 const configManager = require('../config/configManager');
 const referralsManager = require('../config/referralsManager');
-const settings = require('../config/settings');
+const verification = require('../config/verification');
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 
 module.exports = {
@@ -40,22 +40,27 @@ module.exports = {
 
         // ===== ВЕРИФИКАЦИЯ =====
         try {
-            let tempRole = member.guild.roles.cache.find((role) => role.name === settings.unverifiedRoleName);
-            if (!tempRole) {
-                tempRole = await member.guild.roles.create({
-                    name: settings.unverifiedRoleName,
-                    color: '#ff0000',
-                    permissions: [],
-                    reason: 'Автоматическая роль для верификации',
-                });
-            }
-            await member.roles.add(tempRole).catch(() => {});
+            const vcfg = verification.verificationConfig(gid);
+            const tempRole = await verification.findUnverifiedRole(member.guild, vcfg, { create: true });
+            if (tempRole) await member.roles.add(tempRole).catch(() => {});
 
-            const channel = member.guild.channels.cache.find((c) => c.name === settings.verifyChannelName);
+            const channel = verification.findVerifyChannel(member.guild, vcfg);
             if (!channel) {
-                console.log('Канал для верификации не найден');
+                console.log(`[verify] Канал для верификации не найден на сервере ${gid}. Создай текстовый канал «верификация» или укажи verifyChannelId в /admin/settings.`);
                 return;
             }
+
+            const canSend = channel.permissionsFor
+                && (() => {
+                    const perms = channel.permissionsFor(member.guild.members.me);
+                    return perms && (perms.has('SendMessages') || perms.has(2048n) || perms.has(2048));
+                })();
+            if (canSend === false) {
+                console.log(`[verify] Нет прав «Отправлять сообщения» в канале ${channel.name} (${channel.id}) на сервере ${gid}. Выдай боту доступ к каналу.`);
+                return;
+            }
+
+            const supportRole = verification.findSupportRole(member.guild, vcfg);
 
             const embed = new EmbedBuilder()
                 .setColor(0xfdcb6e)
@@ -84,7 +89,7 @@ module.exports = {
             );
 
             await channel.send({
-                content: `<@&${settings.supportRoleId}>`,
+                content: supportRole ? `<@&${supportRole.id}>` : '',
                 embeds: [embed],
                 components: [row],
             });
