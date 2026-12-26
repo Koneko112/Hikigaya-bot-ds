@@ -73,29 +73,30 @@ module.exports = {
                 .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
                 .setFooter({ text: 'Выберите действие для этого пользователя' });
 
-            const buttons = [];
-            if (verification.rolesForAction(member.guild, 'friend', vcfg).length) {
-                buttons.push(new ButtonBuilder()
-                    .setCustomId(`verify_${member.id}_friend`)
-                    .setLabel('🎮 Друг стримера')
-                    .setStyle(ButtonStyle.Success));
+            const rows = [];
+            let current = [];
+            for (const button of verification.buttonsFromConfig(vcfg)) {
+                if (!button.enabled) continue;
+                // Стандартные кнопки скрываем, если на этом сервере нет их ролей.
+                if (button.action === 'roles' && button.legacy && !verification.rolesById(member.guild, button.roleIds).length) {
+                    continue;
+                }
+                const built = new ButtonBuilder()
+                    .setCustomId(`verify_${member.id}_${button.id}`)
+                    .setLabel(button.label)
+                    .setStyle(ButtonStyle[button.style] || ButtonStyle.Secondary);
+                current.push(built);
+                if (current.length === 5) {
+                    rows.push(new ActionRowBuilder().addComponents(...current));
+                    current = [];
+                }
             }
-            if (verification.rolesForAction(member.guild, 'subscriber', vcfg).length) {
-                buttons.push(new ButtonBuilder()
-                    .setCustomId(`verify_${member.id}_subscriber`)
-                    .setLabel('📺 Подписчик')
-                    .setStyle(ButtonStyle.Primary));
-            }
-            buttons.push(new ButtonBuilder()
-                .setCustomId(`verify_${member.id}_kick`)
-                .setLabel('❌ Отказать')
-                .setStyle(ButtonStyle.Danger));
-            const row = new ActionRowBuilder().addComponents(...buttons);
+            if (current.length) rows.push(new ActionRowBuilder().addComponents(...current));
 
             await channel.send({
                 content: supportRole ? `<@&${supportRole.id}>` : '',
                 embeds: [embed],
-                components: [row],
+                components: rows.slice(0, 5),
             });
         } catch (error) {
             console.error('Ошибка в верификации:', error);

@@ -11,6 +11,7 @@ const warningsManager = require('../config/warningsManager');
 const automodManager = require('../config/automodManager');
 const { loadYoutube, saveYoutube } = require('../utils/youtubeRSS');
 const settings = require('../config/settings');
+const verification = require('../config/verification');
 const { dataPath, guildDataPath, uploadPath, toStoredPath, resolveUploadPath } = require('../config/paths');
 const { createStore } = require('../utils/jsonStore');
 const cloud = require('../utils/cloudStore');
@@ -929,7 +930,11 @@ router.get('/admin/youtube', isAdmin, (req, res) => {
 
 router.get('/admin/settings', isSuperAdmin, (req, res) => {
     const config = req.cfg.getConfig();
-    res.render('admin/settings', { user: req.user, config });
+    res.render('admin/settings', {
+        user: req.user,
+        config,
+        verifyButtons: verification.buttonsFromConfig(config),
+    });
 });
 
 router.post('/api/config', isSuperAdmin, (req, res) => {
@@ -989,6 +994,26 @@ router.post('/api/config', isSuperAdmin, (req, res) => {
         return res.status(400).send('Название роли слишком длинное');
     }
 
+    // Кнопки верификации приходят из админки JSON-строкой; пустое значение — сброс к стандартным.
+    let verifyButtons = undefined;
+    if (Object.prototype.hasOwnProperty.call(req.body, 'verifyButtons')) {
+        const raw = String(req.body.verifyButtons || '').trim();
+        if (!raw) {
+            verifyButtons = null;
+        } else {
+            let parsed;
+            try {
+                parsed = JSON.parse(raw);
+            } catch {
+                return res.status(400).send('Некорректный JSON кнопок верификации');
+            }
+            if (!Array.isArray(parsed)) {
+                return res.status(400).send('Кнопки верификации должны быть списком');
+            }
+            verifyButtons = verification.normalizeButtons(parsed);
+        }
+    }
+
     req.cfg.updateConfig({
         prefix,
         welcomeMessage,
@@ -996,6 +1021,7 @@ router.post('/api/config', isSuperAdmin, (req, res) => {
         ...roleIds,
         subscriberRoleIds,
         unverifiedRoleName: unverifiedRoleName || null,
+        ...(verifyButtons !== undefined ? { verifyButtons } : {}),
         economy: { dailyAmount },
     });
 

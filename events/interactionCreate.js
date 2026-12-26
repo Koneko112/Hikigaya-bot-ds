@@ -105,17 +105,25 @@ module.exports = {
                     return ephemeralReply(interaction, '❌ Пользователь не найден на сервере');
                 }
 
+                const button = verification.buttonsFromConfig(vcfg).find((b) => b.id === action && b.enabled);
+                const effectiveAction = button
+                    ? button.action
+                    : (action === 'friend' || action === 'subscriber' ? 'roles' : (action === 'kick' ? 'kick' : null));
+                if (!effectiveAction) {
+                    return ephemeralReply(interaction, '❌ Эта кнопка больше не настроена. Обнови сообщение верификации или проверь /admin/settings.');
+                }
+
                 let rolesToGrant = [];
                 let messageText = '';
 
-                if (action === 'friend' || action === 'subscriber') {
-                    rolesToGrant = verification.rolesForAction(interaction.guild, action, vcfg);
+                if (effectiveAction === 'roles') {
+                    rolesToGrant = button
+                        ? verification.rolesById(interaction.guild, button.roleIds)
+                        : verification.rolesForAction(interaction.guild, action, vcfg);
                     if (!rolesToGrant.length) {
-                        return ephemeralReply(interaction, '❌ Роли для верификации не найдены на этом сервере. Настрой их в админке.');
+                        return ephemeralReply(interaction, '❌ Роли для этой кнопки не найдены на этом сервере. Настрой их в /admin/settings.');
                     }
-                    const names = rolesToGrant.map((r) => r.name).join(', ');
-                    messageText = `${member} получил роль(и) **${names}**! 🎉`;
-                } else if (action === 'kick') {
+                } else if (effectiveAction === 'kick') {
                     if (hasGuildPermission(interaction.guild, 'KickMembers', 2n) === false) {
                         return ephemeralReply(interaction, '❌ У бота нет прав «Исключать участников». Выдай их в настройках роли бота на этом сервере.');
                     }
@@ -129,6 +137,7 @@ module.exports = {
                             { name: 'Участник', value: `${member} \`${member.user.tag}\` (${member.id})`, inline: false },
                             { name: 'Кто проверил', value: `${interaction.user} \`${interaction.user.tag}\` (${interaction.user.id})`, inline: false },
                             { name: 'Действие', value: 'Исключён с сервера', inline: true },
+                            { name: 'Кнопка', value: button?.label || action, inline: true },
                             { name: 'Источник', value: 'Кнопка в канале верификации', inline: true },
                         ],
                     });

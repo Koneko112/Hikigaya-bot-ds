@@ -60,6 +60,22 @@
                 <label style="display: block; color: #8b8b96; margin-bottom: 4px;">Роли подписчика (ID через запятую)</label>
                 <input type="text" name="subscriberRoleIds" value="<%= (config.subscriberRoleIds || []).join(', ') %>" placeholder="ID через запятую" style="width: 100%; padding: 10px 14px; margin-bottom: 16px; background: #060608; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; color: #f3f3f6;">
 
+                <h3 style="margin: 26px 0 6px; font-size: 1.05rem;">🔘 Кнопки верификации</h3>
+                <p style="color: #8b8b96; margin: 0 0 14px; font-size: 0.86rem; line-height: 1.5;">
+                    Новые участники получают сообщение с этими кнопками. Можно менять подпись, цвет, действие и роли для каждой кнопки.
+                    Роли вставляй ID через запятую (или выбирай из подсказки). Изменения сохраняются отдельно для выбранного сервера.
+                    До 10 кнопок, по 5 в ряд. Пустой список кнопок и «Сбросить» возвращают стандартный набор.
+                </p>
+
+                <input type="hidden" name="verifyButtons" id="verifyButtonsJson" value="<%= JSON.stringify((verifyButtons || []).map((b) => ({ id: b.id, label: b.label, style: b.style, action: b.action, roleIds: b.roleIds || [], enabled: b.enabled !== false }))) %>">
+                <datalist id="verifyRolesList"></datalist>
+                <div id="verifyButtonsList" style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px;"></div>
+
+                <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px;">
+                    <button type="button" id="addVerifyBtn" style="background: #1c1c24; color: #f3f3f6; border: 1px solid rgba(255,255,255,0.14); padding: 8px 14px; border-radius: 8px; cursor: pointer;">＋ Добавить кнопку</button>
+                    <button type="button" id="resetVerifyBtns" style="background: transparent; color: #8b8b96; border: 1px solid rgba(255,255,255,0.10); padding: 8px 14px; border-radius: 8px; cursor: pointer;">↺ Сбросить к стандартным</button>
+                </div>
+
                 <button type="submit" style="background: linear-gradient(180deg, #ffffff, #c9c9d4); color: #09090b; border: none; padding: 10px 24px; border-radius: 8px; cursor: pointer;">💾 Сохранить</button>
             </form>
         </div>
@@ -67,5 +83,94 @@
     <footer class="footer">
         © <%= new Date().getFullYear() %> HIKIGAYA // SYSTEM
     </footer>
+    <script>
+    (function () {
+        const hidden = document.getElementById('verifyButtonsJson');
+        const list = document.getElementById('verifyButtonsList');
+        const datalist = document.getElementById('verifyRolesList');
+        const form = hidden.form;
+        let buttons = [];
+        try { buttons = JSON.parse(hidden.value || '[]'); } catch (_) { buttons = []; }
+
+        function esc(value) {
+            return String(value ?? '')
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+        function sync() { hidden.value = JSON.stringify(buttons); }
+        function parseIds(value) {
+            return String(value || '').split(/[\s,;]+/).map((s) => {
+                const m = s.trim().match(/^<@&(\d{17,20})>$/) || s.trim().match(/^(\d{17,20})$/);
+                return m ? m[1] : '';
+            }).filter(Boolean);
+        }
+        function render() {
+            list.innerHTML = '';
+            buttons.forEach((b, idx) => {
+                const card = document.createElement('div');
+                card.style.cssText = 'background:#060608;border:1px solid rgba(255,255,255,0.10);border-radius:10px;padding:12px;';
+                card.innerHTML =
+                    '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px;">' +
+                        '<label style="display:flex;align-items:center;gap:6px;color:#b9b9c4;font-size:0.86rem;">' +
+                            '<input type="checkbox" class="vb-enabled"' + (b.enabled !== false ? ' checked' : '') + '> Вкл' +
+                        '</label>' +
+                        '<input type="text" class="vb-label" value="' + esc(b.label || '') + '" placeholder="Подпись кнопки" maxlength="80" style="flex:1;min-width:180px;padding:8px 10px;background:#0f0f13;border:1px solid rgba(255,255,255,0.12);border-radius:8px;color:#f3f3f6;">' +
+                        '<select class="vb-style" style="padding:8px 10px;background:#0f0f13;border:1px solid rgba(255,255,255,0.12);border-radius:8px;color:#f3f3f6;">' +
+                            ['Primary', 'Secondary', 'Success', 'Danger'].map((s) => '<option value="' + s + '"' + (b.style === s ? ' selected' : '') + '>' + s + '</option>').join('') +
+                        '</select>' +
+                        '<select class="vb-action" style="padding:8px 10px;background:#0f0f13;border:1px solid rgba(255,255,255,0.12);border-radius:8px;color:#f3f3f6;">' +
+                            '<option value="roles"' + (b.action !== 'kick' ? ' selected' : '') + '>Выдать роли</option>' +
+                            '<option value="kick"' + (b.action === 'kick' ? ' selected' : '') + '>Исключить</option>' +
+                        '</select>' +
+                        '<button type="button" class="vb-remove" title="Удалить кнопку" style="background:transparent;color:#e17076;border:1px solid rgba(225,112,118,0.35);padding:7px 10px;border-radius:8px;cursor:pointer;">✕</button>' +
+                    '</div>' +
+                    '<input type="text" class="vb-roles" list="verifyRolesList" value="' + esc((b.roleIds || []).join(', ')) + '" placeholder="ID ролей через запятую (для выдачи)"' + (b.action === 'kick' ? ' disabled' : '') + ' style="width:100%;padding:8px 10px;background:#0f0f13;border:1px solid rgba(255,255,255,0.12);border-radius:8px;color:#f3f3f6;">';
+                const read = () => {
+                    b.enabled = card.querySelector('.vb-enabled').checked;
+                    b.label = card.querySelector('.vb-label').value.trim() || 'Кнопка';
+                    b.style = card.querySelector('.vb-style').value;
+                    b.action = card.querySelector('.vb-action').value;
+                    const rolesInput = card.querySelector('.vb-roles');
+                    rolesInput.disabled = b.action === 'kick';
+                    b.roleIds = b.action === 'kick' ? [] : parseIds(rolesInput.value);
+                    sync();
+                };
+                card.addEventListener('input', read);
+                card.addEventListener('change', read);
+                card.querySelector('.vb-remove').addEventListener('click', () => {
+                    buttons.splice(idx, 1);
+                    render();
+                    sync();
+                });
+                list.appendChild(card);
+            });
+        }
+        document.getElementById('addVerifyBtn').addEventListener('click', () => {
+            if (buttons.length >= 10) { alert('Максимум 10 кнопок'); return; }
+            let n = buttons.length + 1;
+            let id = 'btn' + n;
+            while (buttons.some((b) => b.id === id)) { id = 'btn' + (++n); }
+            buttons.push({ id, label: 'Новая кнопка', style: 'Secondary', action: 'roles', roleIds: [], enabled: true });
+            render();
+            sync();
+        });
+        document.getElementById('resetVerifyBtns').addEventListener('click', () => {
+            buttons = [];
+            render();
+            hidden.value = '';
+        });
+        form.addEventListener('submit', sync);
+        render();
+        sync();
+        fetch('/api/guild-roles', { credentials: 'same-origin' })
+            .then((r) => r.ok ? r.json() : null)
+            .then((data) => {
+                if (!data || !Array.isArray(data.roles)) return;
+                datalist.innerHTML = data.roles
+                    .map((r) => '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>').join('');
+            })
+            .catch(() => {});
+    })();
+    </script>
 </body>
 </html>

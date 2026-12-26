@@ -31,7 +31,114 @@ function verificationConfig(guildId) {
         subscriberRoleIds: Array.isArray(config.subscriberRoleIds)
             ? config.subscriberRoleIds
             : (isPrimary && Array.isArray(settings.subscriberRoleIds) ? settings.subscriberRoleIds : []),
+        verifyButtons: Array.isArray(config.verifyButtons) ? config.verifyButtons : null,
     };
+}
+
+const BUTTON_STYLES = new Set(['Primary', 'Secondary', 'Success', 'Danger']);
+const MAX_BUTTONS = 10;
+
+function parseRoleIds(value) {
+    const list = Array.isArray(value) ? value : String(value || '').split(/[\s,;]+/);
+    const ids = [];
+    const seen = new Set();
+    for (const item of list) {
+        const raw = String(item || '').trim();
+        const match = raw.match(/^<@&(\d{17,20})>$/) || raw.match(/^(\d{17,20})$/);
+        if (match && !seen.has(match[1])) {
+            seen.add(match[1]);
+            ids.push(match[1]);
+        }
+    }
+    return ids;
+}
+
+/** Приводит список кнопок из конфига к безопасному виду. */
+function normalizeButtons(raw) {
+    if (!Array.isArray(raw)) return [];
+    const result = [];
+    const seen = new Set();
+    for (const item of raw.slice(0, MAX_BUTTONS)) {
+        if (!item || typeof item !== 'object') continue;
+        let id = String(item.id || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32);
+        if (!id || seen.has(id)) {
+            let n = result.length + 1;
+            while (seen.has(`btn${n}`)) n += 1;
+            id = `btn${n}`;
+        }
+        seen.add(id);
+        const style = BUTTON_STYLES.has(item.style) ? item.style : 'Secondary';
+        const action = item.action === 'kick' ? 'kick' : 'roles';
+        const label = String(item.label || 'Кнопка').trim().slice(0, 80) || 'Кнопка';
+        result.push({
+            id,
+            label,
+            style,
+            action,
+            roleIds: action === 'roles' ? parseRoleIds(item.roleIds) : [],
+            enabled: item.enabled !== false,
+        });
+    }
+    return result;
+}
+
+/**
+ * Кнопки верификации для сервера.
+ * Если verifyButtons задан в админке — используем его; иначе собираем
+ * стандартные кнопки из friendRoleId / subscriberRoleIds / kicked.
+ */
+function buttonsFromConfig(cfg = verificationConfig()) {
+    if (Array.isArray(cfg.verifyButtons) && cfg.verifyButtons.length) {
+        return normalizeButtons(cfg.verifyButtons);
+    }
+    const buttons = [];
+    if (cfg.friendRoleId) {
+        buttons.push({
+            id: 'friend',
+            label: '🎮 Друг стримера',
+            style: 'Success',
+            action: 'roles',
+            roleIds: parseRoleIds([cfg.friendRoleId]),
+            enabled: true,
+            legacy: true,
+        });
+    }
+    const subs = parseRoleIds(cfg.subscriberRoleIds);
+    if (subs.length) {
+        buttons.push({
+            id: 'subscriber',
+            label: '📺 Подписчик',
+            style: 'Primary',
+            action: 'roles',
+            roleIds: subs,
+            enabled: true,
+            legacy: true,
+        });
+    }
+    buttons.push({
+        id: 'kick',
+        label: '❌ Отказать',
+        style: 'Danger',
+        action: 'kick',
+        roleIds: [],
+        enabled: true,
+        legacy: true,
+    });
+    return buttons;
+}
+
+function rolesById(guild, ids = []) {
+    if (!guild?.roles?.cache) return [];
+    const found = [];
+    const seen = new Set();
+    for (const id of parseRoleIds(ids)) {
+        const role = guild.roles.cache.get(id);
+        if (role && !seen.has(role.id)) {
+            seen.add(role.id);
+            found.push(role);
+        }
+    }
+    return found;
 }
 
 function textChannels(guild) {
@@ -177,4 +284,7 @@ module.exports = {
     findSupportRole,
     isVerifier,
     rolesForAction,
+    normalizeButtons,
+    buttonsFromConfig,
+    rolesById,
 };
