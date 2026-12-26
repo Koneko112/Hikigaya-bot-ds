@@ -73,20 +73,24 @@ module.exports = {
                 .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
                 .setFooter({ text: 'Выберите действие для этого пользователя' });
 
-            const row = new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
+            const buttons = [];
+            if (verification.rolesForAction(member.guild, 'friend', vcfg).length) {
+                buttons.push(new ButtonBuilder()
                     .setCustomId(`verify_${member.id}_friend`)
                     .setLabel('🎮 Друг стримера')
-                    .setStyle(ButtonStyle.Success),
-                new ButtonBuilder()
+                    .setStyle(ButtonStyle.Success));
+            }
+            if (verification.rolesForAction(member.guild, 'subscriber', vcfg).length) {
+                buttons.push(new ButtonBuilder()
                     .setCustomId(`verify_${member.id}_subscriber`)
                     .setLabel('📺 Подписчик')
-                    .setStyle(ButtonStyle.Primary),
-                new ButtonBuilder()
-                    .setCustomId(`verify_${member.id}_kick`)
-                    .setLabel('❌ Отказать')
-                    .setStyle(ButtonStyle.Danger),
-            );
+                    .setStyle(ButtonStyle.Primary));
+            }
+            buttons.push(new ButtonBuilder()
+                .setCustomId(`verify_${member.id}_kick`)
+                .setLabel('❌ Отказать')
+                .setStyle(ButtonStyle.Danger));
+            const row = new ActionRowBuilder().addComponents(...buttons);
 
             await channel.send({
                 content: supportRole ? `<@&${supportRole.id}>` : '',

@@ -6,9 +6,9 @@
   "voiceLogChannelId": null,
   "verifyLogChannelId": null,
   "siteLogChannelId": null,
-  "verifyChannelId": null,
+  "verifyChannelId": "1586377311597367359",
   "unverifiedRoleName": "Неверифицированный",
-  "supportRoleId": null,
+  "supportRoleId": "1113188530026450955",
   "friendRoleId": "1223074632085536861",
   "subscriberRoleIds": [],
   "economy": {

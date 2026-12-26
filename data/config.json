@@ -2,6 +2,8 @@
   "prefix": "!",
   "welcomeMessage": "Добро пожаловать на сервер, {user}!",
   "autoRoleId": "1208677626961727530",
+  "verifyChannelId": "1532322691229421749",
+  "friendRoleId": "1586377307453653032",
   "economy": {
     "dailyAmount": 100,
     "workMin": 10,
