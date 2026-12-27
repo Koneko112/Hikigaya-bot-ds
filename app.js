@@ -205,11 +205,11 @@ if (settings.clientId && settings.clientSecret && settings.callbackUrl) {
 }
 
 // ====== ОБЩИЕ ДАННЫЕ ДЛЯ ШАБЛОНОВ ======
-// Админ — это либо владелец из ADMIN_IDS, либо обладатель права "admin"
-// в ролях сайта. Права лежат в dashboard/routes.js, поэтому берём лениво.
+// Панель доступна владельцу бота и пользователям с правами сайта.
+// Владелец — только 629216255873908736 (settings.ownerId).
 function isPanelAdmin(userId) {
     if (!userId) return false;
-    if (settings.isAdmin(userId)) return true;
+    if (settings.isOwner(userId)) return true;
     try {
         return require('./dashboard/routes').hasPermission(userId, 'admin');
     } catch {
@@ -243,8 +243,9 @@ function getAvailableGuilds(req) {
     guilds = guilds.filter((g) => settings.isAllowedGuild(g.id));
 
     // Оставляем только серверы, в которых пользователь состоит (по данным Discord OAuth).
+    // Владелец видит все разрешённые серверы (ему нужно переключаться между ними).
     const profileGuilds = Array.isArray(req.user?.guilds) ? new Set(req.user.guilds.map((g) => String(g.id))) : null;
-    if (profileGuilds && !settings.isAdmin(req.user?.id)) {
+    if (profileGuilds && !settings.isOwner(req.user?.id)) {
         guilds = guilds.filter((g) => profileGuilds.has(g.id));
     }
 
@@ -256,7 +257,10 @@ function getAvailableGuilds(req) {
 function resolveRequestGuild(req) {
     const guilds = getAvailableGuilds(req);
     const ids = new Set(guilds.map((g) => g.id));
-    const wanted = String(req.session?.guildId || req.query?.guildId || '');
+    const owner = settings.isOwner(req.user?.id);
+    // Только владелец может выбирать сервер вручную. Остальные привязаны к
+    // своему серверу (или дефолтному), чтобы не было переключения.
+    const wanted = owner ? String(req.session?.guildId || req.query?.guildId || '') : '';
     const picked = (wanted && ids.has(wanted))
         ? wanted
         : (ids.has(String(settings.defaultGuildId)) ? String(settings.defaultGuildId) : guilds[0].id);
@@ -273,21 +277,26 @@ app.use((req, res, next) => {
     req.activeGuild = activeGuild;
 
     res.locals.navUser = req.user || null;
+    res.locals.isOwner = settings.isOwner(req.user && req.user.id);
     res.locals.currentPath = req.path || '';
     res.locals.canAdmin = isPanelAdmin(req.user && req.user.id);
     res.locals.navIconUrl = req.user
         ? siteSettings.getProfileImageUrl(req.user.id, 'icon')
         : '';
-    res.locals.availableGuilds = guilds;
+    // Переключатель серверов видит только владелец бота.
+    res.locals.availableGuilds = res.locals.isOwner ? guilds : [];
     res.locals.activeGuild = activeGuild;
     res.locals.activeGuildId = activeGuildId;
     next();
 });
 
-// Переключение активного сервера в сессии (одновременно обновляем кэш res.locals)
+// Переключение активного сервера в сессии (только владелец бота)
 app.post('/api/guild/select', (req, res) => {
     if (!req.isAuthenticated || !req.isAuthenticated()) {
         return res.status(401).json({ ok: false, error: 'Не авторизован' });
+    }
+    if (!settings.isOwner(req.user?.id)) {
+        return res.status(403).json({ ok: false, error: 'Только владелец бота может переключать серверы' });
     }
     const guildId = String(req.body?.guildId || '');
     const { guilds } = resolveRequestGuild(req);

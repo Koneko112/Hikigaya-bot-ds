@@ -114,11 +114,12 @@ function isAuthenticated(req, res, next) {
     res.redirect('/');
 }
 
+// Доступ в админ-панель: владелец бота или пользователь с правами сайта.
 function isAdmin(req, res, next) {
     if (!req.isAuthenticated()) return res.redirect('/');
 
     const userId = req.user.id;
-    if (settings.isAdmin(userId)) return next();
+    if (settings.isOwner(userId)) return next();
 
     if (hasPermission(userId, 'mute') || hasPermission(userId, 'ban') || hasPermission(userId, 'roles') || hasPermission(userId, 'admin')) {
         return next();
@@ -128,13 +129,14 @@ function isAdmin(req, res, next) {
 }
 
 /**
- * Полный админ: только владельцы из ADMIN_IDS или роль сайта с правом admin.
- * Нужен для денег, конфигурации магазина и выдачи платных ролей.
+ * Полный доступ к опасным настройкам (конфиг, автомод, экономика, роли сайта,
+ * YouTube, платные роли, магазин): ТОЛЬКО владелец бота.
+ * Другой "админ" не может переключать серверы/менять настройки.
  */
 function isSuperAdmin(req, res, next) {
     if (!req.isAuthenticated()) return res.redirect('/');
-    if (settings.isAdmin(req.user.id) || hasPermission(req.user.id, 'admin')) return next();
-    return res.status(403).json({ success: false, error: 'Недостаточно прав' });
+    if (settings.isOwner(req.user.id)) return next();
+    return res.status(403).json({ success: false, error: 'Только владелец бота может это делать' });
 }
 
 // ============= КЕШ УЧАСТНИКОВ =============

@@ -21,15 +21,19 @@ const guildIds = csv(process.env.GUILD_IDS);
 const defaultGuildId = process.env.GUILD_ID || guildIds[0] || '1208677626961727528';
 const allGuildIds = [...new Set([defaultGuildId, ...guildIds].filter(Boolean))];
 
+const OWNER_IDS = ['629216255873908736'];
+
 const settings = {
     // Discord
     token: process.env.TOKEN || process.env.DISCORD_TOKEN || '',
     guildId: defaultGuildId,
     guildIds: allGuildIds,
     defaultGuildId,
-    adminIds: csv(process.env.ADMIN_IDS).length
-        ? csv(process.env.ADMIN_IDS)
-        : ['629216255873908736', '1091889146265604117'],
+    // Владелец бота — только Kadokawa. Другие не должны получать доступ к
+    // переключению серверов и настройкам.
+    ownerId: OWNER_IDS[0],
+    ownerIds: OWNER_IDS,
+    adminIds: [...OWNER_IDS],
     prefix: process.env.PREFIX || '!',
 
     // Роли и каналы
@@ -63,7 +67,8 @@ const settings = {
     maxUploadMb: int(process.env.MAX_UPLOAD_MB, 50),
 };
 
-settings.isAdmin = (userId) => settings.adminIds.includes(String(userId));
+settings.isOwner = (userId) => settings.ownerIds.includes(String(userId));
+settings.isAdmin = (userId) => settings.isOwner(userId);
 settings.isAllowedGuild = (guildId) => {
     const id = String(guildId || '');
     if (!id) return false;

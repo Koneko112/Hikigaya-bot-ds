@@ -13,10 +13,12 @@ module.exports = function registerTeamRoutes({ router, guildDataPath, readJson, 
     };
 
     const ORDER = ['developer', 'staff_admin', 'administrator', 'moderator', 'support'];
+    // Только владелец бота фиксирован глобально. Остальная команда настраивается
+    // отдельно для каждого сервера в /admin/team или подтягивается по Discord-ролям.
     const FIXED_MEMBERS = {
         developer: [{ id: '629216255873908736', role: 'Разработчик / Владелец' }],
-        staff_admin: [{ id: '1091889146265604117', role: 'Админ стафа', name: 'Endymoon1' }],
-        administrator: [{ id: '640522169037619220', role: 'Администратор' }],
+        staff_admin: [],
+        administrator: [],
     };
 
     function normalizeNames(value, fallback) {

@@ -25,13 +25,7 @@
                 "Staff Admin",
                 "Admin Staff"
             ],
-            "members": [
-                {
-                    "id": "1091889146265604117",
-                    "role": "Админ стафа",
-                    "name": "Endymoon1"
-                }
-            ]
+            "members": []
         },
         "administrator": {
             "icon": "👑",
@@ -42,12 +36,7 @@
                 "Administrator",
                 "Admin"
             ],
-            "members": [
-                {
-                    "id": "640522169037619220",
-                    "role": "Администратор"
-                }
-            ]
+            "members": []
         },
         "moderator": {
             "icon": "🔨",
