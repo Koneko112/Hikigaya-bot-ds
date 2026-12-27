@@ -354,6 +354,7 @@ app.get('/healthz', (req, res) => {
         ready: Boolean(client.isReady && client.isReady()),
         guilds: client.guilds.cache.size,
         uptime: Math.round(process.uptime()),
+        commit: process.env.RENDER_GIT_COMMIT || null,
     });
 });
 
