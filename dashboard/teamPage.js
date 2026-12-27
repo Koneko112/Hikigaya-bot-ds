@@ -56,6 +56,17 @@ module.exports = function registerTeamRoutes({ router, guildDataPath, readJson, 
             value.members = Array.isArray(value.members) ? value.members : [];
         }
 
+        // Старые копии team.json в облаке могут содержать бывшего совладельца.
+        // Вычищаем его из ручных назначений и сразу выталкиваем очищенный файл в облако.
+        let sanitized = false;
+        for (const role of Object.values(teamData.roles)) {
+            if (!Array.isArray(role.members)) continue;
+            const before = role.members.length;
+            role.members = role.members.filter((m) => !settings.isBlockedFromAdmin(m && m.id));
+            if (role.members.length !== before) sanitized = true;
+        }
+        if (sanitized) writeJson(teamFile, teamData);
+
         return { teamFile, teamData };
     }
 
@@ -151,9 +162,9 @@ module.exports = function registerTeamRoutes({ router, guildDataPath, readJson, 
                         : members.filter((m) => String(m.roles || '').split(',').map((s) => s.trim()).includes(role.name));
                     for (const gm of list) {
                         const id = String(gm.id);
-                        if (usedIds.has(id) || gm.user?.bot) continue;
-                        // Не дублируем владельца/админа стафа в других секциях, если они уже выставлены выше
-                        if (id === '629216255873908736' || id === '1091889146265604117') continue;
+                        if (usedIds.has(id) || gm.user?.bot || settings.isBlockedFromAdmin(id)) continue;
+                        // Не дублируем владельца в других секциях, если он уже выставлен выше
+                        if (id === settings.ownerId || settings.isBlockedFromAdmin(id)) continue;
                         usedIds.add(id);
                         const cached = memberById.get(id);
                         roleData.members.push({
@@ -233,7 +244,7 @@ module.exports = function registerTeamRoutes({ router, guildDataPath, readJson, 
                     for (const line of lines) {
                         const parts = line.split('|').map((p) => p.trim());
                         const id = parts[0] || '';
-                        if (!/^\d{5,25}$/.test(id)) continue;
+                        if (!/^\d{5,25}$/.test(id) || settings.isBlockedFromAdmin(id)) continue;
                         const member = { id };
                         if (parts[1]) member.role = parts[1];
                         if (parts[2]) member.name = parts[2];

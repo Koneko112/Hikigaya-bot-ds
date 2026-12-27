@@ -208,7 +208,7 @@ if (settings.clientId && settings.clientSecret && settings.callbackUrl) {
 // Панель доступна владельцу бота и пользователям с правами сайта.
 // Владелец — только 629216255873908736 (settings.ownerId).
 function isPanelAdmin(userId) {
-    if (!userId) return false;
+    if (!userId || settings.isBlockedFromAdmin(userId)) return false;
     if (settings.isOwner(userId)) return true;
     try {
         return require('./dashboard/routes').hasPermission(userId, 'admin');

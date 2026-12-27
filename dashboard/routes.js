@@ -97,6 +97,7 @@ function writeJson(file, data) {
 }
 
 function hasPermission(userId, permission) {
+    if (settings.isBlockedFromAdmin(userId)) return false;
     const data = loadSiteRoles();
     const userRoles = data.users[userId] || [];
     for (const roleId of userRoles) {

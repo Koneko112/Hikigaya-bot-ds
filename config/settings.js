@@ -22,6 +22,9 @@ const defaultGuildId = process.env.GUILD_ID || guildIds[0] || '12086776269617275
 const allGuildIds = [...new Set([defaultGuildId, ...guildIds].filter(Boolean))];
 
 const OWNER_IDS = ['629216255873908736'];
+// Бывший совладелец: облачные копии data/*.json могут ещё содержать старые права,
+// поэтому явно блокируем этот ID на уровне кода.
+const BLOCKED_ADMIN_IDS = ['1091889146265604117'];
 
 const settings = {
     // Discord
@@ -69,6 +72,7 @@ const settings = {
 
 settings.isOwner = (userId) => settings.ownerIds.includes(String(userId));
 settings.isAdmin = (userId) => settings.isOwner(userId);
+settings.isBlockedFromAdmin = (userId) => BLOCKED_ADMIN_IDS.includes(String(userId));
 settings.isAllowedGuild = (guildId) => {
     const id = String(guildId || '');
     if (!id) return false;
